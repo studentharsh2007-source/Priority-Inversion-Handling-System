@@ -1,0 +1,1199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RTOS Priority Inversion Simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #090d14;
+    --surface: #101722;
+    --surface-2: #151f2d;
+    --surface-3: #1d2a3b;
+    --line: rgba(197, 211, 230, 0.13);
+    --text: #edf3fb;
+    --muted: #8da0b8;
+    --soft: #c9d6e6;
+    --blue: #3478f6;
+    --cyan: #25c4b5;
+    --brass: #caa35b;
+    --ink: #070b12;
+    --red: #ef4444;
+    --amber: #f59e0b;
+    --green: #22c55e;
+    --idle: #475569;
+    --shadow: 0 24px 70px rgba(0, 0, 0, 0.34);
+    --radius: 8px;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.035), transparent 240px),
+      linear-gradient(90deg, rgba(202, 163, 91, 0.09), transparent 42%),
+      repeating-linear-gradient(90deg, rgba(255,255,255,0.025) 0 1px, transparent 1px 96px),
+      repeating-linear-gradient(0deg, rgba(255,255,255,0.018) 0 1px, transparent 1px 96px),
+      var(--bg);
+    color: var(--text);
+  }
+
+  button, input, select { font: inherit; }
+
+  .app-shell {
+    min-height: 100vh;
+    display: grid;
+    grid-template-columns: 336px minmax(0, 1fr);
+  }
+
+  .sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+    padding: 22px;
+    background: rgba(8, 13, 20, 0.92);
+    border-right: 1px solid var(--line);
+    backdrop-filter: blur(18px);
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 22px;
+  }
+
+  .brand-mark {
+    width: 42px;
+    height: 42px;
+    border-radius: var(--radius);
+    display: grid;
+    place-items: center;
+    background: linear-gradient(135deg, var(--brass), #f4d18a);
+    color: #16100a;
+    font-weight: 800;
+    letter-spacing: 0;
+    box-shadow: 0 14px 30px rgba(202, 163, 91, 0.25);
+  }
+
+  .brand h1 {
+    margin: 0;
+    font-size: 1.08rem;
+    line-height: 1.15;
+    letter-spacing: 0;
+  }
+
+  .brand p {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: 0.82rem;
+  }
+
+  .panel {
+    background: rgba(16, 23, 34, 0.82);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 16px;
+    box-shadow: 0 14px 44px rgba(0, 0, 0, 0.16);
+  }
+
+  .panel + .panel { margin-top: 14px; }
+
+  .section-title {
+    margin: 0 0 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--soft);
+  }
+
+  .field { margin-bottom: 12px; }
+  .field:last-child { margin-bottom: 0; }
+
+  label {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 600;
+  }
+
+  input, select {
+    width: 100%;
+    height: 42px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 0 12px;
+    background: rgba(6, 10, 17, 0.78);
+    color: var(--text);
+    outline: none;
+    transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
+  }
+
+  input:focus, select:focus {
+    border-color: rgba(202, 163, 91, 0.82);
+    box-shadow: 0 0 0 3px rgba(202, 163, 91, 0.13);
+    background: rgba(10, 17, 33, 0.98);
+  }
+
+  .two-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .btn-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .btn {
+    min-height: 42px;
+    width: 100%;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    padding: 0 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-weight: 700;
+    cursor: pointer;
+    background: linear-gradient(180deg, #d6b76e, var(--brass));
+    color: #16100a;
+    transition: transform 160ms ease, border-color 160ms ease, background 160ms ease;
+  }
+
+  .btn:hover { transform: translateY(-1px); filter: brightness(1.05); }
+  .btn:disabled { opacity: 0.58; cursor: not-allowed; transform: none; }
+  .btn.secondary { background: rgba(255, 255, 255, 0.08); border-color: var(--line); color: var(--soft); }
+  .btn.secondary:hover { background: rgba(255, 255, 255, 0.12); }
+  .btn.danger { background: rgba(239, 68, 68, 0.12); color: #fecaca; border-color: rgba(239, 68, 68, 0.28); }
+  .btn.danger:hover { background: rgba(239, 68, 68, 0.2); }
+
+  .main {
+    min-width: 0;
+    padding: 24px;
+  }
+
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) 420px;
+    gap: 18px;
+    align-items: stretch;
+    margin-bottom: 18px;
+  }
+
+  .intro {
+    min-height: 238px;
+    padding: 28px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background:
+      linear-gradient(90deg, rgba(202, 163, 91, 0.18), transparent 46%),
+      linear-gradient(180deg, rgba(255,255,255,0.045), transparent),
+      rgba(16, 23, 34, 0.86);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    position: relative;
+  }
+
+  .intro:after {
+    content: "";
+    position: absolute;
+    inset: auto -40px -90px auto;
+    width: 310px;
+    height: 210px;
+    border: 1px solid rgba(255,255,255,0.14);
+    transform: rotate(-14deg);
+    background:
+      linear-gradient(90deg, transparent 22px, rgba(202,163,91,0.12) 23px, transparent 24px),
+      linear-gradient(0deg, transparent 22px, rgba(202,163,91,0.10) 23px, transparent 24px);
+    background-size: 48px 48px;
+    opacity: 0.62;
+  }
+
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: #f7dfaa;
+    background: rgba(202, 163, 91, 0.12);
+    border: 1px solid rgba(202, 163, 91, 0.26);
+    border-radius: var(--radius);
+    padding: 7px 10px;
+    font-weight: 700;
+    font-size: 0.76rem;
+    margin-bottom: 18px;
+  }
+
+  .intro h2 {
+    max-width: 780px;
+    margin: 0;
+    font-size: clamp(2rem, 4vw, 4rem);
+    line-height: 0.98;
+    letter-spacing: 0;
+  }
+
+  .intro p {
+    max-width: 720px;
+    margin: 16px 0 0;
+    color: var(--soft);
+    font-size: 1rem;
+    line-height: 1.65;
+  }
+
+  .protocol-card {
+    display: grid;
+    align-content: space-between;
+    gap: 14px;
+  }
+
+  .protocol-details {
+    min-height: 114px;
+    color: var(--soft);
+    font-size: 0.9rem;
+    line-height: 1.55;
+  }
+
+  .metric-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+
+  .metric {
+    padding: 15px;
+    background: rgba(16, 23, 34, 0.82);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+
+  .metric span {
+    display: block;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+
+  .metric strong {
+    display: block;
+    margin-top: 8px;
+    font-size: 1.65rem;
+    line-height: 1;
+  }
+
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1.18fr) minmax(360px, 0.82fr);
+    gap: 18px;
+  }
+
+  .card {
+    background: rgba(16, 23, 34, 0.82);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 18px;
+    min-width: 0;
+  }
+
+  .card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 14px;
+  }
+
+  .card h3 {
+    margin: 0;
+    font-size: 1rem;
+  }
+
+  .table-wrap { overflow-x: auto; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.88rem;
+  }
+
+  th, td {
+    padding: 12px 10px;
+    text-align: left;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+
+  th {
+    color: var(--muted);
+    font-size: 0.74rem;
+    text-transform: uppercase;
+    letter-spacing: 0;
+  }
+
+  tr:last-child td { border-bottom: none; }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    min-width: 74px;
+    justify-content: center;
+    border-radius: 999px;
+    padding: 5px 9px;
+    font-size: 0.74rem;
+    font-weight: 800;
+  }
+
+  .badge.High { background: rgba(239, 68, 68, 0.14); color: #fecaca; }
+  .badge.Medium { background: rgba(245, 158, 11, 0.14); color: #fde68a; }
+  .badge.Low { background: rgba(34, 197, 94, 0.14); color: #bbf7d0; }
+
+  .timeline-wrap {
+    max-height: 430px;
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: rgba(8, 13, 27, 0.5);
+  }
+
+  .timeline-grid {
+    min-width: 760px;
+  }
+
+  .lane {
+    display: grid;
+    grid-template-columns: 110px repeat(var(--ticks, 1), 42px);
+    min-height: 42px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .lane:last-child { border-bottom: none; }
+
+  .lane-label {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    color: var(--soft);
+    background: rgba(13, 20, 38, 0.96);
+    border-right: 1px solid var(--line);
+    font-size: 0.82rem;
+    font-weight: 700;
+  }
+
+  .cell {
+    min-width: 42px;
+    height: 42px;
+    display: grid;
+    place-items: center;
+    border-right: 1px solid rgba(226, 232, 240, 0.06);
+    color: rgba(255,255,255,0.94);
+    font-size: 0.75rem;
+    font-weight: 800;
+    position: relative;
+  }
+
+  .cell.time { color: var(--muted); background: rgba(255,255,255,0.035); font-weight: 700; }
+  .cell.High { background: rgba(239, 68, 68, 0.88); }
+  .cell.Medium { background: rgba(245, 158, 11, 0.9); color: #120b03; }
+  .cell.Low { background: rgba(34, 197, 94, 0.86); color: #03140a; }
+  .cell.Idle { background: rgba(71, 85, 105, 0.42); color: var(--muted); }
+  .cell.waiting { background: rgba(148, 163, 184, 0.1); color: rgba(203, 213, 225, 0.6); }
+  .cell.blocked { background: rgba(239, 68, 68, 0.13); color: #fecaca; outline: 1px dashed rgba(254, 202, 202, 0.65); outline-offset: -5px; }
+  .cell.holding:after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(45deg, transparent, transparent 6px, rgba(0, 0, 0, 0.28) 6px, rgba(0, 0, 0, 0.28) 12px);
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    margin-top: 12px;
+    color: var(--muted);
+    font-size: 0.82rem;
+  }
+
+  .legend i {
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    display: inline-block;
+    vertical-align: -2px;
+    margin-right: 6px;
+  }
+
+  .logs {
+    height: 260px;
+    overflow-y: auto;
+    padding: 14px;
+    border: 1px solid rgba(45, 212, 191, 0.22);
+    border-radius: var(--radius);
+    background: #050914;
+    color: #b4f8cb;
+    font: 0.82rem/1.55 Consolas, "Courier New", monospace;
+  }
+
+  .log-info { color: #93c5fd; }
+  .log-warn { color: #facc15; }
+  .log-err { color: #fb7185; }
+
+  .chart-box {
+    height: 280px;
+  }
+
+  .compare-list {
+    display: grid;
+    gap: 10px;
+  }
+
+  .compare-item {
+    display: grid;
+    grid-template-columns: 96px 1fr auto;
+    gap: 10px;
+    align-items: center;
+    padding: 10px;
+    background: rgba(255,255,255,0.045);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    font-size: 0.84rem;
+  }
+
+  .bar {
+    height: 8px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.08);
+    overflow: hidden;
+  }
+
+  .bar span {
+    display: block;
+    height: 100%;
+    background: linear-gradient(90deg, var(--brass), var(--cyan));
+    width: 0;
+  }
+
+  .muted { color: var(--muted); }
+  .hidden { display: none; }
+
+  @media (max-width: 1120px) {
+    .app-shell { grid-template-columns: 1fr; }
+    .sidebar { position: static; height: auto; }
+    .hero, .workspace { grid-template-columns: 1fr; }
+    .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+  @media (max-width: 640px) {
+    .main, .sidebar { padding: 16px; }
+    .intro { padding: 20px; }
+    .metric-grid, .two-col, .btn-row { grid-template-columns: 1fr; }
+    .card-header { align-items: flex-start; flex-direction: column; }
+    .compare-item { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">RT</div>
+      <div>
+        <h1>Priority Inversion Handling System</h1>
+        <p>Real-time scheduling anomaly lab</p>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="section-title">Simulation Control</div>
+      <div class="field">
+        <label for="protocolSelect">Resolution protocol</label>
+        <select id="protocolSelect">
+          <option value="none">None: expose inversion</option>
+          <option value="pip">Priority Inheritance Protocol</option>
+          <option value="pcp">Priority Ceiling Protocol</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="speedRange">Animation speed</label>
+        <input type="range" id="speedRange" min="0" max="650" step="50" value="250">
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="runBtn" onclick="runSimulation()">Run</button>
+        <button class="btn secondary" id="stepBtn" onclick="stepSimulation()">Step</button>
+      </div>
+      <div class="btn-row" style="margin-top:10px">
+        <button class="btn secondary" onclick="compareProtocols()">Compare</button>
+        <button class="btn secondary" onclick="exportReport()">Export CSV</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="section-title">Scenario Library</div>
+      <div class="field">
+        <label for="presetSelect">Load predefined RTOS case</label>
+        <select id="presetSelect">
+          <option value="classic">Classic L-H-M inversion</option>
+          <option value="long">Long critical section</option>
+          <option value="contention">Multiple resource contenders</option>
+        </select>
+      </div>
+      <button class="btn secondary" onclick="loadPreset()">Load Scenario</button>
+    </div>
+
+    <div class="panel">
+      <div class="section-title">Add Task</div>
+      <div class="field">
+        <label for="tName">Task name</label>
+        <input id="tName" placeholder="Example: Sensor H">
+      </div>
+      <div class="two-col">
+        <div class="field">
+          <label for="tPri">Priority</label>
+          <select id="tPri">
+            <option value="1">High</option>
+            <option value="2">Medium</option>
+            <option value="3">Low</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="tArr">Arrival tick</label>
+          <input type="number" min="0" id="tArr" placeholder="0">
+        </div>
+      </div>
+      <div class="field">
+        <label for="tBurst">CPU burst ticks</label>
+        <input type="number" min="1" id="tBurst" placeholder="5">
+      </div>
+      <div class="field">
+        <label for="tDeadline">Deadline tick</label>
+        <input type="number" min="1" id="tDeadline" placeholder="Optional">
+      </div>
+      <div class="two-col">
+        <div class="field">
+          <label for="tResStart">Lock at local tick</label>
+          <input type="number" min="0" id="tResStart" placeholder="Optional">
+        </div>
+        <div class="field">
+          <label for="tResDur">Hold ticks</label>
+          <input type="number" min="1" id="tResDur" placeholder="Optional">
+        </div>
+      </div>
+      <button class="btn" onclick="addTask()">Add Task</button>
+    </div>
+
+    <div class="panel">
+      <button class="btn danger" onclick="resetApp()">Reset Workspace</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <section class="hero">
+      <div class="intro">
+        <div class="eyebrow">RTOS MUTEX SCHEDULER</div>
+        <h2>Priority inversion analysis for predictable real-time execution.</h2>
+        <p>
+          Design and test task schedules where low-priority tasks hold shared resources,
+          high-priority tasks block, and medium-priority tasks can accidentally delay critical work.
+          Run the same workload with PIP or PCP to see how deterministic systems prevent this anomaly.
+        </p>
+      </div>
+      <div class="panel protocol-card">
+        <div>
+          <div class="section-title">Selected Protocol</div>
+          <div class="protocol-details" id="protocolDetails"></div>
+        </div>
+        <div class="compare-list" id="compareList"></div>
+      </div>
+    </section>
+
+    <section class="metric-grid">
+      <div class="metric"><span>Finish Time</span><strong id="mFinish">0</strong></div>
+      <div class="metric"><span>Avg Waiting</span><strong id="mWait">0</strong></div>
+      <div class="metric"><span>Inversion Ticks</span><strong id="mInvert">0</strong></div>
+      <div class="metric"><span>Deadline Misses</span><strong id="mMiss">0</strong></div>
+    </section>
+
+    <section class="workspace">
+      <div class="card">
+        <div class="card-header">
+          <h3>Task Queue</h3>
+          <span class="muted" id="taskCount">0 tasks configured</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Priority</th>
+                <th>Arrival</th>
+                <th>Burst</th>
+                <th>Deadline</th>
+                <th>Mutex Window</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="taskBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Performance Analytics</h3>
+          <span class="muted">Waiting vs turnaround</span>
+        </div>
+        <div class="chart-box"><canvas id="chart"></canvas></div>
+      </div>
+
+      <div class="card" style="grid-column: 1 / -1;">
+        <div class="card-header">
+          <h3>Execution Timeline</h3>
+          <span class="muted">E = executing, W = waiting, B = blocked, M = mutex held</span>
+        </div>
+        <div class="timeline-wrap">
+          <div class="timeline-grid" id="timeline"></div>
+        </div>
+        <div class="legend">
+          <span><i style="background:var(--red)"></i>High execution</span>
+          <span><i style="background:var(--amber)"></i>Medium execution</span>
+          <span><i style="background:var(--green)"></i>Low execution</span>
+          <span><i style="background:rgba(239,68,68,.13); outline:1px dashed #fecaca"></i>Blocked</span>
+          <span><i style="background:repeating-linear-gradient(45deg,#64748b,#64748b 5px,#111827 5px,#111827 10px)"></i>Mutex held</span>
+        </div>
+      </div>
+
+      <div class="card" style="grid-column: 1 / -1;">
+        <div class="card-header">
+          <h3>System Logs</h3>
+          <button class="btn secondary" style="width:110px" onclick="clearLogs()">Clear</button>
+        </div>
+        <div class="logs" id="logs"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+let tasks = [];
+let chartInstance = null;
+let lastResult = null;
+let stepResult = null;
+let stepIndex = 0;
+
+const priMap = { 1: "High", 2: "Medium", 3: "Low" };
+const priCode = { High: "H", Medium: "M", Low: "L" };
+const protocolCopy = {
+  none: "No protection is applied. If a high-priority task blocks on a mutex held by a low-priority task, unrelated medium-priority work can preempt the mutex holder and extend the delay.",
+  pip: "Priority Inheritance temporarily boosts the mutex holder to the blocked task's priority. The holder finishes its critical section sooner and then returns to its original priority.",
+  pcp: "Priority Ceiling raises a task to the resource ceiling while it owns the mutex. This prevents unsafe preemption patterns around shared resources before they become long delays."
+};
+
+const taskBody = document.getElementById("taskBody");
+const taskCount = document.getElementById("taskCount");
+const logBox = document.getElementById("logs");
+const timelineDiv = document.getElementById("timeline");
+const protocolSelect = document.getElementById("protocolSelect");
+const protocolDetails = document.getElementById("protocolDetails");
+const compareList = document.getElementById("compareList");
+
+protocolSelect.addEventListener("change", updateProtocolDetails);
+
+function updateProtocolDetails() {
+  protocolDetails.textContent = protocolCopy[protocolSelect.value];
+}
+
+function logMsg(msg, type = "normal") {
+  const span = document.createElement("span");
+  span.className = type === "warn" ? "log-warn" : type === "err" ? "log-err" : type === "sys" ? "log-info" : "";
+  span.textContent = msg;
+  logBox.appendChild(span);
+  logBox.appendChild(document.createElement("br"));
+  logBox.scrollTop = logBox.scrollHeight;
+}
+
+function clearLogs() {
+  logBox.innerHTML = "";
+}
+
+function addTaskManual(name, priStr, arr, burst, resStart = "", resDur = "", deadline = "") {
+  const lockProvided = resStart !== "" && resDur !== "";
+  const task = {
+    id: Date.now() + Math.random(),
+    name: String(name).trim(),
+    basePri: parseInt(priStr, 10),
+    arrival: parseInt(arr, 10),
+    burst: parseInt(burst, 10),
+    deadline: deadline !== "" ? parseInt(deadline, 10) : null,
+    reqRes: lockProvided ? {
+      startTick: parseInt(resStart, 10),
+      holdTicks: parseInt(resDur, 10)
+    } : null
+  };
+
+  if (!task.name || Number.isNaN(task.arrival) || Number.isNaN(task.burst) || task.burst < 1 || (task.deadline !== null && Number.isNaN(task.deadline))) {
+    alert("Please enter a valid name, arrival tick, and burst time.");
+    return;
+  }
+
+  if (task.reqRes && (Number.isNaN(task.reqRes.startTick) || Number.isNaN(task.reqRes.holdTicks) || task.reqRes.holdTicks < 1 || task.reqRes.startTick >= task.burst)) {
+    alert("Mutex start must be inside the task burst, and hold ticks must be at least 1.");
+    return;
+  }
+
+  tasks.push(task);
+  renderTable();
+}
+
+function addTask() {
+  addTaskManual(
+    document.getElementById("tName").value,
+    document.getElementById("tPri").value,
+    document.getElementById("tArr").value,
+    document.getElementById("tBurst").value,
+    document.getElementById("tResStart").value,
+    document.getElementById("tResDur").value,
+    document.getElementById("tDeadline").value
+  );
+  ["tName", "tArr", "tBurst", "tDeadline", "tResStart", "tResDur"].forEach(id => document.getElementById(id).value = "");
+}
+
+function deleteTask(id) {
+  tasks = tasks.filter(t => t.id !== id);
+  renderTable();
+}
+
+function renderTable() {
+  taskBody.innerHTML = "";
+  tasks.sort((a, b) => a.arrival - b.arrival || a.basePri - b.basePri).forEach(t => {
+    const resStr = t.reqRes ? `local ${t.reqRes.startTick} for ${t.reqRes.holdTicks} ticks` : "No mutex";
+    const row = document.createElement("tr");
+    row.innerHTML = `
+      <td>${escapeHtml(t.name)}</td>
+      <td><span class="badge ${priMap[t.basePri]}">${priMap[t.basePri]}</span></td>
+      <td>${t.arrival}</td>
+      <td>${t.burst}</td>
+      <td>${t.deadline ?? "-"}</td>
+      <td><span class="muted">${resStr}</span></td>
+      <td><button class="btn danger" style="height:32px; min-height:32px; width:76px" onclick="deleteTask(${t.id})">Remove</button></td>
+    `;
+    taskBody.appendChild(row);
+  });
+  taskCount.textContent = `${tasks.length} task${tasks.length === 1 ? "" : "s"} configured`;
+}
+
+function loadPreset() {
+  const preset = document.getElementById("presetSelect").value;
+  tasks = [];
+
+  if (preset === "classic") {
+    addTaskManual("Telemetry L", "3", "0", "6", "1", "4", "12");
+    addTaskManual("Control H", "1", "2", "3", "1", "2", "7");
+    addTaskManual("Logger M", "2", "3", "4", "", "", "14");
+  }
+
+  if (preset === "long") {
+    addTaskManual("Storage L", "3", "0", "9", "0", "6", "16");
+    addTaskManual("Brake H", "1", "1", "4", "0", "2", "8");
+    addTaskManual("UI M1", "2", "2", "4", "", "", "12");
+    addTaskManual("Network M2", "2", "4", "3", "", "", "15");
+  }
+
+  if (preset === "contention") {
+    addTaskManual("Comms L", "3", "0", "7", "1", "4", "13");
+    addTaskManual("Planner H", "1", "2", "4", "0", "2", "9");
+    addTaskManual("Monitor H2", "1", "4", "3", "0", "1", "11");
+    addTaskManual("Diagnostics M", "2", "3", "5", "", "", "16");
+  }
+
+  clearLogs();
+  compareList.innerHTML = "";
+  logMsg(`Loaded ${document.getElementById("presetSelect").selectedOptions[0].text}.`, "sys");
+}
+
+function resetApp() {
+  tasks = [];
+  lastResult = null;
+  renderTable();
+  clearLogs();
+  timelineDiv.innerHTML = "";
+  compareList.innerHTML = "";
+  updateMetrics(null);
+  renderChart([]);
+}
+
+function simulate(protocol, options = { animate: false, log: false }) {
+  let queue = tasks.map(t => ({
+    ...t,
+    currentPri: t.basePri,
+    remainingBurst: t.burst,
+    execTicks: 0,
+    mutexHoldTicksRemaining: 0,
+    isBlocked: false,
+    waiting: 0,
+    turnaround: 0
+  }));
+
+  let completed = [];
+  let time = 0;
+  let idleTicks = 0;
+  let inversionTicks = 0;
+  let blockedTicks = 0;
+  let deadlineMisses = 0;
+  let events = [];
+  let timeline = [];
+  let mutex = { lockedBy: null, ceilingPri: 1 };
+
+  if (protocol === "pcp") {
+    mutex.ceilingPri = queue.reduce((min, t) => t.reqRes ? Math.min(min, t.basePri) : min, 3);
+    events.push({ time, type: "sys", msg: `PCP ceiling set to ${priMap[mutex.ceilingPri]} priority.` });
+  }
+
+  while (queue.length > 0 && time < 80) {
+    let allArrived = queue.filter(t => t.arrival <= time);
+
+    allArrived.forEach(t => {
+      if (t.reqRes && t.execTicks === t.reqRes.startTick && t.mutexHoldTicksRemaining === 0) {
+        if (mutex.lockedBy === null) {
+          mutex.lockedBy = t.id;
+          t.mutexHoldTicksRemaining = Math.min(t.reqRes.holdTicks, t.remainingBurst);
+          events.push({ time, type: "normal", msg: `${t.name} acquired the shared mutex.` });
+          if (protocol === "pcp") {
+            t.currentPri = mutex.ceilingPri;
+            events.push({ time, type: "warn", msg: `PCP raised ${t.name} to ${priMap[t.currentPri]} priority.` });
+          }
+        } else if (mutex.lockedBy !== t.id && !t.isBlocked) {
+          t.isBlocked = true;
+          events.push({ time, type: "err", msg: `${t.name} blocked on mutex.` });
+          if (protocol === "pip") {
+            const holder = queue.find(q => q.id === mutex.lockedBy);
+            if (holder && holder.currentPri > t.currentPri) {
+              holder.currentPri = t.currentPri;
+              events.push({ time, type: "warn", msg: `PIP boosted ${holder.name} to ${priMap[t.currentPri]} priority.` });
+            }
+          }
+        }
+      }
+    });
+
+    let ready = queue
+      .filter(t => t.arrival <= time && !t.isBlocked)
+      .sort((a, b) => a.currentPri - b.currentPri || a.arrival - b.arrival);
+
+    let runningTask = ready[0] || null;
+    const blockedHigher = runningTask ? queue.find(t => t.isBlocked && t.basePri < runningTask.basePri) : null;
+
+    if (blockedHigher && protocol === "none") {
+      inversionTicks++;
+      events.push({
+        time,
+        type: "err",
+        msg: `Priority inversion: ${runningTask.name} runs while ${blockedHigher.name} waits for mutex.`
+      });
+    }
+
+    const snapshot = { time, runningId: runningTask ? runningTask.id : null, cells: {} };
+    queue.forEach(t => {
+      if (t.arrival > time) snapshot.cells[t.id] = "future";
+      else if (runningTask && t.id === runningTask.id) snapshot.cells[t.id] = "running";
+      else if (t.isBlocked) snapshot.cells[t.id] = "blocked";
+      else snapshot.cells[t.id] = "waiting";
+    });
+
+    if (runningTask) {
+      const isHolding = mutex.lockedBy === runningTask.id;
+      snapshot.holdingId = isHolding ? runningTask.id : null;
+      runningTask.execTicks++;
+      runningTask.remainingBurst--;
+      if (isHolding) runningTask.mutexHoldTicksRemaining--;
+
+      if (isHolding && runningTask.mutexHoldTicksRemaining === 0) {
+        mutex.lockedBy = null;
+        events.push({ time: time + 1, type: "normal", msg: `${runningTask.name} released the shared mutex.` });
+        if (protocol === "pip" || protocol === "pcp") {
+          runningTask.currentPri = runningTask.basePri;
+          events.push({ time: time + 1, type: "sys", msg: `${runningTask.name} returned to ${priMap[runningTask.basePri]} priority.` });
+        }
+        queue.filter(t => t.isBlocked).forEach(t => t.isBlocked = false);
+      }
+    } else {
+      idleTicks++;
+    }
+
+    blockedTicks += queue.filter(t => t.arrival <= time && t.isBlocked).length;
+    timeline.push(snapshot);
+    time++;
+
+    queue.forEach(t => {
+      if (t.arrival < time && t !== runningTask) t.waiting++;
+    });
+
+    if (runningTask && runningTask.remainingBurst === 0) {
+      runningTask.turnaround = time - runningTask.arrival;
+      runningTask.finishTime = time;
+      runningTask.deadlineMiss = runningTask.deadline !== null && time > runningTask.deadline;
+      if (runningTask.deadlineMiss) {
+        deadlineMisses++;
+        events.push({ time, type: "err", msg: `${runningTask.name} missed deadline t=${runningTask.deadline}.` });
+      }
+      completed.push(runningTask);
+      events.push({ time, type: "normal", msg: `${runningTask.name} completed.` });
+      queue = queue.filter(t => t.id !== runningTask.id);
+    }
+
+    if (!runningTask && allArrived.length && allArrived.every(t => t.isBlocked)) {
+      events.push({ time, type: "err", msg: "Deadlock detected: all active tasks are blocked." });
+      break;
+    }
+  }
+
+  return {
+    protocol,
+    time,
+    completed,
+    events,
+    timeline,
+    idleTicks,
+    inversionTicks,
+    blockedTicks,
+    deadlineMisses,
+    avgWaiting: completed.length ? completed.reduce((sum, t) => sum + t.waiting, 0) / completed.length : 0,
+    cpuUtil: time ? Math.round(((time - idleTicks) / time) * 100) : 0
+  };
+}
+
+async function runSimulation() {
+  if (!tasks.length) {
+    alert("Add or load tasks before running the simulation.");
+    return;
+  }
+
+  const runBtn = document.getElementById("runBtn");
+  runBtn.disabled = true;
+  runBtn.textContent = "Running";
+  clearLogs();
+  timelineDiv.innerHTML = "";
+  compareList.innerHTML = "";
+
+  const protocol = protocolSelect.value;
+  const result = simulate(protocol);
+  lastResult = result;
+  stepResult = null;
+  stepIndex = 0;
+
+  logMsg(`Simulation started with ${protocol.toUpperCase()} protocol.`, "sys");
+  updateMetrics(null);
+  renderChart([]);
+
+  const delay = Number(document.getElementById("speedRange").value);
+  for (let i = 0; i < result.timeline.length; i++) {
+    renderTimeline({ ...result, timeline: result.timeline.slice(0, i + 1) });
+    result.events.filter(e => e.time === result.timeline[i].time).forEach(e => logMsg(`[t=${e.time}] ${e.msg}`, e.type));
+    if (delay > 0) await new Promise(resolve => setTimeout(resolve, 700 - delay));
+  }
+
+  result.events.filter(e => e.time >= result.time).forEach(e => logMsg(`[t=${e.time}] ${e.msg}`, e.type));
+  logMsg(`Simulation finished in ${result.time} ticks.`, "sys");
+  updateMetrics(result);
+  renderChart(result.completed);
+  runBtn.disabled = false;
+  runBtn.textContent = "Run";
+}
+
+function stepSimulation() {
+  if (!tasks.length) {
+    alert("Load a scenario or add tasks first.");
+    return;
+  }
+
+  if (!stepResult || stepIndex >= stepResult.timeline.length || stepResult.protocol !== protocolSelect.value) {
+    clearLogs();
+    timelineDiv.innerHTML = "";
+    stepResult = simulate(protocolSelect.value);
+    lastResult = stepResult;
+    stepIndex = 0;
+    updateMetrics(null);
+    renderChart([]);
+    logMsg(`Step mode started with ${protocolSelect.value.toUpperCase()} protocol.`, "sys");
+  }
+
+  const current = stepResult.timeline[stepIndex];
+  renderTimeline({ ...stepResult, timeline: stepResult.timeline.slice(0, stepIndex + 1) });
+  stepResult.events.filter(e => e.time === current.time).forEach(e => logMsg(`[t=${e.time}] ${e.msg}`, e.type));
+  stepIndex++;
+
+  if (stepIndex >= stepResult.timeline.length) {
+    stepResult.events.filter(e => e.time >= stepResult.time).forEach(e => logMsg(`[t=${e.time}] ${e.msg}`, e.type));
+    logMsg(`Step simulation finished in ${stepResult.time} ticks.`, "sys");
+    updateMetrics(stepResult);
+    renderChart(stepResult.completed);
+  }
+}
+
+function compareProtocols() {
+  if (!tasks.length) {
+    alert("Load a scenario or add tasks first.");
+    return;
+  }
+  const results = ["none", "pip", "pcp"].map(protocol => simulate(protocol));
+  const maxTime = Math.max(...results.map(r => r.time), 1);
+  compareList.innerHTML = "";
+  results.forEach(result => {
+    const item = document.createElement("div");
+    item.className = "compare-item";
+    item.innerHTML = `
+      <strong>${result.protocol.toUpperCase()}</strong>
+      <div class="bar"><span style="width:${Math.max(5, (result.time / maxTime) * 100)}%"></span></div>
+      <span class="muted">${result.time} ticks, ${result.inversionTicks} inversion, ${result.deadlineMisses} miss</span>
+    `;
+    compareList.appendChild(item);
+  });
+}
+
+function exportReport() {
+  const result = lastResult || simulate(protocolSelect.value);
+  const rows = [
+    ["Protocol", result.protocol.toUpperCase()],
+    ["Finish Time", result.time],
+    ["Average Waiting", result.avgWaiting.toFixed(2)],
+    ["Inversion Ticks", result.inversionTicks],
+    ["Deadline Misses", result.deadlineMisses],
+    [],
+    ["Task", "Priority", "Arrival", "Burst", "Deadline", "Finish", "Waiting", "Turnaround", "Deadline Missed"],
+    ...result.completed.map(t => [
+      t.name,
+      priMap[t.basePri],
+      t.arrival,
+      t.burst,
+      t.deadline ?? "",
+      t.finishTime ?? "",
+      t.waiting,
+      t.turnaround,
+      t.deadlineMiss ? "YES" : "NO"
+    ])
+  ];
+
+  const csv = rows.map(row => row.map(cell => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\n");
+  const blob = new Blob([csv], { type: "text/csv" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `rtos-priority-inversion-${result.protocol}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  logMsg("CSV report exported with protocol metrics and per-task timing.", "sys");
+}
+
+function renderTimeline(result) {
+  const ticks = result.timeline.length;
+  timelineDiv.style.setProperty("--ticks", ticks || 1);
+  timelineDiv.innerHTML = "";
+
+  const timeLane = document.createElement("div");
+  timeLane.className = "lane";
+  timeLane.innerHTML = `<div class="lane-label">Time</div>`;
+  result.timeline.forEach(step => {
+    const cell = document.createElement("div");
+    cell.className = "cell time";
+    cell.textContent = step.time;
+    timeLane.appendChild(cell);
+  });
+  timelineDiv.appendChild(timeLane);
+
+  tasks.forEach(task => {
+    const lane = document.createElement("div");
+    lane.className = "lane";
+    lane.innerHTML = `<div class="lane-label">${escapeHtml(task.name)}</div>`;
+    result.timeline.forEach(step => {
+      const state = step.cells[task.id] || "future";
+      const cell = document.createElement("div");
+      let content = "";
+      if (state === "running") {
+        cell.className = `cell ${priMap[task.basePri]}`;
+        content = step.holdingId === task.id ? "M" : priCode[priMap[task.basePri]];
+        if (step.holdingId === task.id) cell.classList.add("holding");
+      } else if (state === "blocked") {
+        cell.className = "cell blocked";
+        content = "B";
+      } else if (state === "waiting") {
+        cell.className = "cell waiting";
+        content = "W";
+      } else {
+        cell.className = "cell";
+      }
+      cell.textContent = content;
+      lane.appendChild(cell);
+    });
+    timelineDiv.appendChild(lane);
+  });
+}
+
+function updateMetrics(result) {
+  document.getElementById("mFinish").textContent = result ? result.time : "0";
+  document.getElementById("mWait").textContent = result ? result.avgWaiting.toFixed(1) : "0";
+  document.getElementById("mInvert").textContent = result ? result.inversionTicks : "0";
+  document.getElementById("mMiss").textContent = result ? result.deadlineMisses : "0";
+}
+
+function renderChart(data) {
+  if (chartInstance) chartInstance.destroy();
+  const ctx = document.getElementById("chart").getContext("2d");
+  chartInstance = new Chart(ctx, {
+    type: "bar",
+    data: {
+      labels: data.map(t => t.name),
+      datasets: [
+        { label: "Waiting Time", data: data.map(t => t.waiting), backgroundColor: "rgba(47, 128, 237, 0.82)", borderRadius: 6 },
+        { label: "Turnaround Time", data: data.map(t => t.turnaround), backgroundColor: "rgba(45, 212, 191, 0.78)", borderRadius: 6 },
+        { label: "Deadline", data: data.map(t => t.deadline ?? null), backgroundColor: "rgba(202, 163, 91, 0.72)", borderRadius: 6 }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { labels: { color: "#cbd7ea" } } },
+      scales: {
+        y: { beginAtZero: true, ticks: { color: "#9caec9" }, grid: { color: "rgba(226,232,240,0.09)" } },
+        x: { ticks: { color: "#9caec9" }, grid: { display: false } }
+      }
+    }
+  });
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, char => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#039;"
+  })[char]);
+}
+
+updateProtocolDetails();
+loadPreset();
+renderChart([]);
+</script>
+</body>
+</html>
