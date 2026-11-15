@@ -1,1199 +1,148 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RTOS Priority Inversion Simulator</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-<style>
-  :root {
-    color-scheme: dark;
-    --bg: #090d14;
-    --surface: #101722;
-    --surface-2: #151f2d;
-    --surface-3: #1d2a3b;
-    --line: rgba(197, 211, 230, 0.13);
-    --text: #edf3fb;
-    --muted: #8da0b8;
-    --soft: #c9d6e6;
-    --blue: #3478f6;
-    --cyan: #25c4b5;
-    --brass: #caa35b;
-    --ink: #070b12;
-    --red: #ef4444;
-    --amber: #f59e0b;
-    --green: #22c55e;
-    --idle: #475569;
-    --shadow: 0 24px 70px rgba(0, 0, 0, 0.34);
-    --radius: 8px;
-  }
-
-  * { box-sizing: border-box; }
-
-  body {
-    margin: 0;
-    min-height: 100vh;
-    font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    background:
-      linear-gradient(180deg, rgba(255, 255, 255, 0.035), transparent 240px),
-      linear-gradient(90deg, rgba(202, 163, 91, 0.09), transparent 42%),
-      repeating-linear-gradient(90deg, rgba(255,255,255,0.025) 0 1px, transparent 1px 96px),
-      repeating-linear-gradient(0deg, rgba(255,255,255,0.018) 0 1px, transparent 1px 96px),
-      var(--bg);
-    color: var(--text);
-  }
-
-  button, input, select { font: inherit; }
-
-  .app-shell {
-    min-height: 100vh;
-    display: grid;
-    grid-template-columns: 336px minmax(0, 1fr);
-  }
-
-  .sidebar {
-    position: sticky;
-    top: 0;
-    height: 100vh;
-    overflow-y: auto;
-    padding: 22px;
-    background: rgba(8, 13, 20, 0.92);
-    border-right: 1px solid var(--line);
-    backdrop-filter: blur(18px);
-  }
-
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-bottom: 22px;
-  }
-
-  .brand-mark {
-    width: 42px;
-    height: 42px;
-    border-radius: var(--radius);
-    display: grid;
-    place-items: center;
-    background: linear-gradient(135deg, var(--brass), #f4d18a);
-    color: #16100a;
-    font-weight: 800;
-    letter-spacing: 0;
-    box-shadow: 0 14px 30px rgba(202, 163, 91, 0.25);
-  }
-
-  .brand h1 {
-    margin: 0;
-    font-size: 1.08rem;
-    line-height: 1.15;
-    letter-spacing: 0;
-  }
-
-  .brand p {
-    margin: 4px 0 0;
-    color: var(--muted);
-    font-size: 0.82rem;
-  }
-
-  .panel {
-    background: rgba(16, 23, 34, 0.82);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 16px;
-    box-shadow: 0 14px 44px rgba(0, 0, 0, 0.16);
-  }
-
-  .panel + .panel { margin-top: 14px; }
-
-  .section-title {
-    margin: 0 0 12px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px;
-    font-size: 0.92rem;
-    font-weight: 700;
-    color: var(--soft);
-  }
-
-  .field { margin-bottom: 12px; }
-  .field:last-child { margin-bottom: 0; }
-
-  label {
-    display: block;
-    margin-bottom: 6px;
-    color: var(--muted);
-    font-size: 0.78rem;
-    font-weight: 600;
-  }
-
-  input, select {
-    width: 100%;
-    height: 42px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 0 12px;
-    background: rgba(6, 10, 17, 0.78);
-    color: var(--text);
-    outline: none;
-    transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
-  }
-
-  input:focus, select:focus {
-    border-color: rgba(202, 163, 91, 0.82);
-    box-shadow: 0 0 0 3px rgba(202, 163, 91, 0.13);
-    background: rgba(10, 17, 33, 0.98);
-  }
-
-  .two-col {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-  }
-
-  .btn-row {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-  }
-
-  .btn {
-    min-height: 42px;
-    width: 100%;
-    border: 1px solid transparent;
-    border-radius: var(--radius);
-    padding: 0 12px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    font-weight: 700;
-    cursor: pointer;
-    background: linear-gradient(180deg, #d6b76e, var(--brass));
-    color: #16100a;
-    transition: transform 160ms ease, border-color 160ms ease, background 160ms ease;
-  }
-
-  .btn:hover { transform: translateY(-1px); filter: brightness(1.05); }
-  .btn:disabled { opacity: 0.58; cursor: not-allowed; transform: none; }
-  .btn.secondary { background: rgba(255, 255, 255, 0.08); border-color: var(--line); color: var(--soft); }
-  .btn.secondary:hover { background: rgba(255, 255, 255, 0.12); }
-  .btn.danger { background: rgba(239, 68, 68, 0.12); color: #fecaca; border-color: rgba(239, 68, 68, 0.28); }
-  .btn.danger:hover { background: rgba(239, 68, 68, 0.2); }
-
-  .main {
-    min-width: 0;
-    padding: 24px;
-  }
-
-  .hero {
-    display: grid;
-    grid-template-columns: minmax(0, 1.1fr) 420px;
-    gap: 18px;
-    align-items: stretch;
-    margin-bottom: 18px;
-  }
-
-  .intro {
-    min-height: 238px;
-    padding: 28px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background:
-      linear-gradient(90deg, rgba(202, 163, 91, 0.18), transparent 46%),
-      linear-gradient(180deg, rgba(255,255,255,0.045), transparent),
-      rgba(16, 23, 34, 0.86);
-    box-shadow: var(--shadow);
-    overflow: hidden;
-    position: relative;
-  }
-
-  .intro:after {
-    content: "";
-    position: absolute;
-    inset: auto -40px -90px auto;
-    width: 310px;
-    height: 210px;
-    border: 1px solid rgba(255,255,255,0.14);
-    transform: rotate(-14deg);
-    background:
-      linear-gradient(90deg, transparent 22px, rgba(202,163,91,0.12) 23px, transparent 24px),
-      linear-gradient(0deg, transparent 22px, rgba(202,163,91,0.10) 23px, transparent 24px);
-    background-size: 48px 48px;
-    opacity: 0.62;
-  }
-
-  .eyebrow {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    color: #f7dfaa;
-    background: rgba(202, 163, 91, 0.12);
-    border: 1px solid rgba(202, 163, 91, 0.26);
-    border-radius: var(--radius);
-    padding: 7px 10px;
-    font-weight: 700;
-    font-size: 0.76rem;
-    margin-bottom: 18px;
-  }
-
-  .intro h2 {
-    max-width: 780px;
-    margin: 0;
-    font-size: clamp(2rem, 4vw, 4rem);
-    line-height: 0.98;
-    letter-spacing: 0;
-  }
-
-  .intro p {
-    max-width: 720px;
-    margin: 16px 0 0;
-    color: var(--soft);
-    font-size: 1rem;
-    line-height: 1.65;
-  }
-
-  .protocol-card {
-    display: grid;
-    align-content: space-between;
-    gap: 14px;
-  }
-
-  .protocol-details {
-    min-height: 114px;
-    color: var(--soft);
-    font-size: 0.9rem;
-    line-height: 1.55;
-  }
-
-  .metric-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 12px;
-    margin-bottom: 18px;
-  }
-
-  .metric {
-    padding: 15px;
-    background: rgba(16, 23, 34, 0.82);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-  }
-
-  .metric span {
-    display: block;
-    color: var(--muted);
-    font-size: 0.75rem;
-    font-weight: 700;
-    text-transform: uppercase;
-  }
-
-  .metric strong {
-    display: block;
-    margin-top: 8px;
-    font-size: 1.65rem;
-    line-height: 1;
-  }
-
-  .workspace {
-    display: grid;
-    grid-template-columns: minmax(0, 1.18fr) minmax(360px, 0.82fr);
-    gap: 18px;
-  }
-
-  .card {
-    background: rgba(16, 23, 34, 0.82);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 18px;
-    min-width: 0;
-  }
-
-  .card-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 14px;
-    margin-bottom: 14px;
-  }
-
-  .card h3 {
-    margin: 0;
-    font-size: 1rem;
-  }
-
-  .table-wrap { overflow-x: auto; }
-
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 0.88rem;
-  }
-
-  th, td {
-    padding: 12px 10px;
-    text-align: left;
-    border-bottom: 1px solid var(--line);
-    white-space: nowrap;
-  }
-
-  th {
-    color: var(--muted);
-    font-size: 0.74rem;
-    text-transform: uppercase;
-    letter-spacing: 0;
-  }
-
-  tr:last-child td { border-bottom: none; }
-
-  .badge {
-    display: inline-flex;
-    align-items: center;
-    min-width: 74px;
-    justify-content: center;
-    border-radius: 999px;
-    padding: 5px 9px;
-    font-size: 0.74rem;
-    font-weight: 800;
-  }
-
-  .badge.High { background: rgba(239, 68, 68, 0.14); color: #fecaca; }
-  .badge.Medium { background: rgba(245, 158, 11, 0.14); color: #fde68a; }
-  .badge.Low { background: rgba(34, 197, 94, 0.14); color: #bbf7d0; }
-
-  .timeline-wrap {
-    max-height: 430px;
-    overflow: auto;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: rgba(8, 13, 27, 0.5);
-  }
-
-  .timeline-grid {
-    min-width: 760px;
-  }
-
-  .lane {
-    display: grid;
-    grid-template-columns: 110px repeat(var(--ticks, 1), 42px);
-    min-height: 42px;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .lane:last-child { border-bottom: none; }
-
-  .lane-label {
-    position: sticky;
-    left: 0;
-    z-index: 2;
-    display: flex;
-    align-items: center;
-    padding: 0 12px;
-    color: var(--soft);
-    background: rgba(13, 20, 38, 0.96);
-    border-right: 1px solid var(--line);
-    font-size: 0.82rem;
-    font-weight: 700;
-  }
-
-  .cell {
-    min-width: 42px;
-    height: 42px;
-    display: grid;
-    place-items: center;
-    border-right: 1px solid rgba(226, 232, 240, 0.06);
-    color: rgba(255,255,255,0.94);
-    font-size: 0.75rem;
-    font-weight: 800;
-    position: relative;
-  }
-
-  .cell.time { color: var(--muted); background: rgba(255,255,255,0.035); font-weight: 700; }
-  .cell.High { background: rgba(239, 68, 68, 0.88); }
-  .cell.Medium { background: rgba(245, 158, 11, 0.9); color: #120b03; }
-  .cell.Low { background: rgba(34, 197, 94, 0.86); color: #03140a; }
-  .cell.Idle { background: rgba(71, 85, 105, 0.42); color: var(--muted); }
-  .cell.waiting { background: rgba(148, 163, 184, 0.1); color: rgba(203, 213, 225, 0.6); }
-  .cell.blocked { background: rgba(239, 68, 68, 0.13); color: #fecaca; outline: 1px dashed rgba(254, 202, 202, 0.65); outline-offset: -5px; }
-  .cell.holding:after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: repeating-linear-gradient(45deg, transparent, transparent 6px, rgba(0, 0, 0, 0.28) 6px, rgba(0, 0, 0, 0.28) 12px);
-  }
-
-  .legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px 16px;
-    margin-top: 12px;
-    color: var(--muted);
-    font-size: 0.82rem;
-  }
-
-  .legend i {
-    width: 14px;
-    height: 14px;
-    border-radius: 4px;
-    display: inline-block;
-    vertical-align: -2px;
-    margin-right: 6px;
-  }
-
-  .logs {
-    height: 260px;
-    overflow-y: auto;
-    padding: 14px;
-    border: 1px solid rgba(45, 212, 191, 0.22);
-    border-radius: var(--radius);
-    background: #050914;
-    color: #b4f8cb;
-    font: 0.82rem/1.55 Consolas, "Courier New", monospace;
-  }
-
-  .log-info { color: #93c5fd; }
-  .log-warn { color: #facc15; }
-  .log-err { color: #fb7185; }
-
-  .chart-box {
-    height: 280px;
-  }
-
-  .compare-list {
-    display: grid;
-    gap: 10px;
-  }
-
-  .compare-item {
-    display: grid;
-    grid-template-columns: 96px 1fr auto;
-    gap: 10px;
-    align-items: center;
-    padding: 10px;
-    background: rgba(255,255,255,0.045);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    font-size: 0.84rem;
-  }
-
-  .bar {
-    height: 8px;
-    border-radius: 999px;
-    background: rgba(255,255,255,0.08);
-    overflow: hidden;
-  }
-
-  .bar span {
-    display: block;
-    height: 100%;
-    background: linear-gradient(90deg, var(--brass), var(--cyan));
-    width: 0;
-  }
-
-  .muted { color: var(--muted); }
-  .hidden { display: none; }
-
-  @media (max-width: 1120px) {
-    .app-shell { grid-template-columns: 1fr; }
-    .sidebar { position: static; height: auto; }
-    .hero, .workspace { grid-template-columns: 1fr; }
-    .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
-
-  @media (max-width: 640px) {
-    .main, .sidebar { padding: 16px; }
-    .intro { padding: 20px; }
-    .metric-grid, .two-col, .btn-row { grid-template-columns: 1fr; }
-    .card-header { align-items: flex-start; flex-direction: column; }
-    .compare-item { grid-template-columns: 1fr; }
-  }
-</style>
-</head>
-<body>
-<div class="app-shell">
-  <aside class="sidebar">
-    <div class="brand">
-      <div class="brand-mark">RT</div>
-      <div>
-        <h1>Priority Inversion Handling System</h1>
-        <p>Real-time scheduling anomaly lab</p>
-      </div>
-    </div>
-
-    <div class="panel">
-      <div class="section-title">Simulation Control</div>
-      <div class="field">
-        <label for="protocolSelect">Resolution protocol</label>
-        <select id="protocolSelect">
-          <option value="none">None: expose inversion</option>
-          <option value="pip">Priority Inheritance Protocol</option>
-          <option value="pcp">Priority Ceiling Protocol</option>
-        </select>
-      </div>
-      <div class="field">
-        <label for="speedRange">Animation speed</label>
-        <input type="range" id="speedRange" min="0" max="650" step="50" value="250">
-      </div>
-      <div class="btn-row">
-        <button class="btn" id="runBtn" onclick="runSimulation()">Run</button>
-        <button class="btn secondary" id="stepBtn" onclick="stepSimulation()">Step</button>
-      </div>
-      <div class="btn-row" style="margin-top:10px">
-        <button class="btn secondary" onclick="compareProtocols()">Compare</button>
-        <button class="btn secondary" onclick="exportReport()">Export CSV</button>
-      </div>
-    </div>
-
-    <div class="panel">
-      <div class="section-title">Scenario Library</div>
-      <div class="field">
-        <label for="presetSelect">Load predefined RTOS case</label>
-        <select id="presetSelect">
-          <option value="classic">Classic L-H-M inversion</option>
-          <option value="long">Long critical section</option>
-          <option value="contention">Multiple resource contenders</option>
-        </select>
-      </div>
-      <button class="btn secondary" onclick="loadPreset()">Load Scenario</button>
-    </div>
-
-    <div class="panel">
-      <div class="section-title">Add Task</div>
-      <div class="field">
-        <label for="tName">Task name</label>
-        <input id="tName" placeholder="Example: Sensor H">
-      </div>
-      <div class="two-col">
-        <div class="field">
-          <label for="tPri">Priority</label>
-          <select id="tPri">
-            <option value="1">High</option>
-            <option value="2">Medium</option>
-            <option value="3">Low</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="tArr">Arrival tick</label>
-          <input type="number" min="0" id="tArr" placeholder="0">
-        </div>
-      </div>
-      <div class="field">
-        <label for="tBurst">CPU burst ticks</label>
-        <input type="number" min="1" id="tBurst" placeholder="5">
-      </div>
-      <div class="field">
-        <label for="tDeadline">Deadline tick</label>
-        <input type="number" min="1" id="tDeadline" placeholder="Optional">
-      </div>
-      <div class="two-col">
-        <div class="field">
-          <label for="tResStart">Lock at local tick</label>
-          <input type="number" min="0" id="tResStart" placeholder="Optional">
-        </div>
-        <div class="field">
-          <label for="tResDur">Hold ticks</label>
-          <input type="number" min="1" id="tResDur" placeholder="Optional">
-        </div>
-      </div>
-      <button class="btn" onclick="addTask()">Add Task</button>
-    </div>
-
-    <div class="panel">
-      <button class="btn danger" onclick="resetApp()">Reset Workspace</button>
-    </div>
-  </aside>
-
-  <main class="main">
-    <section class="hero">
-      <div class="intro">
-        <div class="eyebrow">RTOS MUTEX SCHEDULER</div>
-        <h2>Priority inversion analysis for predictable real-time execution.</h2>
-        <p>
-          Design and test task schedules where low-priority tasks hold shared resources,
-          high-priority tasks block, and medium-priority tasks can accidentally delay critical work.
-          Run the same workload with PIP or PCP to see how deterministic systems prevent this anomaly.
-        </p>
-      </div>
-      <div class="panel protocol-card">
-        <div>
-          <div class="section-title">Selected Protocol</div>
-          <div class="protocol-details" id="protocolDetails"></div>
-        </div>
-        <div class="compare-list" id="compareList"></div>
-      </div>
-    </section>
-
-    <section class="metric-grid">
-      <div class="metric"><span>Finish Time</span><strong id="mFinish">0</strong></div>
-      <div class="metric"><span>Avg Waiting</span><strong id="mWait">0</strong></div>
-      <div class="metric"><span>Inversion Ticks</span><strong id="mInvert">0</strong></div>
-      <div class="metric"><span>Deadline Misses</span><strong id="mMiss">0</strong></div>
-    </section>
-
-    <section class="workspace">
-      <div class="card">
-        <div class="card-header">
-          <h3>Task Queue</h3>
-          <span class="muted" id="taskCount">0 tasks configured</span>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Priority</th>
-                <th>Arrival</th>
-                <th>Burst</th>
-                <th>Deadline</th>
-                <th>Mutex Window</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody id="taskBody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <h3>Performance Analytics</h3>
-          <span class="muted">Waiting vs turnaround</span>
-        </div>
-        <div class="chart-box"><canvas id="chart"></canvas></div>
-      </div>
-
-      <div class="card" style="grid-column: 1 / -1;">
-        <div class="card-header">
-          <h3>Execution Timeline</h3>
-          <span class="muted">E = executing, W = waiting, B = blocked, M = mutex held</span>
-        </div>
-        <div class="timeline-wrap">
-          <div class="timeline-grid" id="timeline"></div>
-        </div>
-        <div class="legend">
-          <span><i style="background:var(--red)"></i>High execution</span>
-          <span><i style="background:var(--amber)"></i>Medium execution</span>
-          <span><i style="background:var(--green)"></i>Low execution</span>
-          <span><i style="background:rgba(239,68,68,.13); outline:1px dashed #fecaca"></i>Blocked</span>
-          <span><i style="background:repeating-linear-gradient(45deg,#64748b,#64748b 5px,#111827 5px,#111827 10px)"></i>Mutex held</span>
-        </div>
-      </div>
-
-      <div class="card" style="grid-column: 1 / -1;">
-        <div class="card-header">
-          <h3>System Logs</h3>
-          <button class="btn secondary" style="width:110px" onclick="clearLogs()">Clear</button>
-        </div>
-        <div class="logs" id="logs"></div>
-      </div>
-    </section>
-  </main>
-</div>
-
-<script>
-let tasks = [];
-let chartInstance = null;
-let lastResult = null;
-let stepResult = null;
-let stepIndex = 0;
-
-const priMap = { 1: "High", 2: "Medium", 3: "Low" };
-const priCode = { High: "H", Medium: "M", Low: "L" };
-const protocolCopy = {
-  none: "No protection is applied. If a high-priority task blocks on a mutex held by a low-priority task, unrelated medium-priority work can preempt the mutex holder and extend the delay.",
-  pip: "Priority Inheritance temporarily boosts the mutex holder to the blocked task's priority. The holder finishes its critical section sooner and then returns to its original priority.",
-  pcp: "Priority Ceiling raises a task to the resource ceiling while it owns the mutex. This prevents unsafe preemption patterns around shared resources before they become long delays."
-};
-
-const taskBody = document.getElementById("taskBody");
-const taskCount = document.getElementById("taskCount");
-const logBox = document.getElementById("logs");
-const timelineDiv = document.getElementById("timeline");
-const protocolSelect = document.getElementById("protocolSelect");
-const protocolDetails = document.getElementById("protocolDetails");
-const compareList = document.getElementById("compareList");
-
-protocolSelect.addEventListener("change", updateProtocolDetails);
-
-function updateProtocolDetails() {
-  protocolDetails.textContent = protocolCopy[protocolSelect.value];
-}
-
-function logMsg(msg, type = "normal") {
-  const span = document.createElement("span");
-  span.className = type === "warn" ? "log-warn" : type === "err" ? "log-err" : type === "sys" ? "log-info" : "";
-  span.textContent = msg;
-  logBox.appendChild(span);
-  logBox.appendChild(document.createElement("br"));
-  logBox.scrollTop = logBox.scrollHeight;
-}
-
-function clearLogs() {
-  logBox.innerHTML = "";
-}
-
-function addTaskManual(name, priStr, arr, burst, resStart = "", resDur = "", deadline = "") {
-  const lockProvided = resStart !== "" && resDur !== "";
-  const task = {
-    id: Date.now() + Math.random(),
-    name: String(name).trim(),
-    basePri: parseInt(priStr, 10),
-    arrival: parseInt(arr, 10),
-    burst: parseInt(burst, 10),
-    deadline: deadline !== "" ? parseInt(deadline, 10) : null,
-    reqRes: lockProvided ? {
-      startTick: parseInt(resStart, 10),
-      holdTicks: parseInt(resDur, 10)
-    } : null
-  };
-
-  if (!task.name || Number.isNaN(task.arrival) || Number.isNaN(task.burst) || task.burst < 1 || (task.deadline !== null && Number.isNaN(task.deadline))) {
-    alert("Please enter a valid name, arrival tick, and burst time.");
-    return;
-  }
-
-  if (task.reqRes && (Number.isNaN(task.reqRes.startTick) || Number.isNaN(task.reqRes.holdTicks) || task.reqRes.holdTicks < 1 || task.reqRes.startTick >= task.burst)) {
-    alert("Mutex start must be inside the task burst, and hold ticks must be at least 1.");
-    return;
-  }
-
-  tasks.push(task);
-  renderTable();
-}
-
-function addTask() {
-  addTaskManual(
-    document.getElementById("tName").value,
-    document.getElementById("tPri").value,
-    document.getElementById("tArr").value,
-    document.getElementById("tBurst").value,
-    document.getElementById("tResStart").value,
-    document.getElementById("tResDur").value,
-    document.getElementById("tDeadline").value
-  );
-  ["tName", "tArr", "tBurst", "tDeadline", "tResStart", "tResDur"].forEach(id => document.getElementById(id).value = "");
-}
-
-function deleteTask(id) {
-  tasks = tasks.filter(t => t.id !== id);
-  renderTable();
-}
-
-function renderTable() {
-  taskBody.innerHTML = "";
-  tasks.sort((a, b) => a.arrival - b.arrival || a.basePri - b.basePri).forEach(t => {
-    const resStr = t.reqRes ? `local ${t.reqRes.startTick} for ${t.reqRes.holdTicks} ticks` : "No mutex";
-    const row = document.createElement("tr");
-    row.innerHTML = `
-      <td>${escapeHtml(t.name)}</td>
-      <td><span class="badge ${priMap[t.basePri]}">${priMap[t.basePri]}</span></td>
-      <td>${t.arrival}</td>
-      <td>${t.burst}</td>
-      <td>${t.deadline ?? "-"}</td>
-      <td><span class="muted">${resStr}</span></td>
-      <td><button class="btn danger" style="height:32px; min-height:32px; width:76px" onclick="deleteTask(${t.id})">Remove</button></td>
-    `;
-    taskBody.appendChild(row);
-  });
-  taskCount.textContent = `${tasks.length} task${tasks.length === 1 ? "" : "s"} configured`;
-}
-
-function loadPreset() {
-  const preset = document.getElementById("presetSelect").value;
-  tasks = [];
-
-  if (preset === "classic") {
-    addTaskManual("Telemetry L", "3", "0", "6", "1", "4", "12");
-    addTaskManual("Control H", "1", "2", "3", "1", "2", "7");
-    addTaskManual("Logger M", "2", "3", "4", "", "", "14");
-  }
-
-  if (preset === "long") {
-    addTaskManual("Storage L", "3", "0", "9", "0", "6", "16");
-    addTaskManual("Brake H", "1", "1", "4", "0", "2", "8");
-    addTaskManual("UI M1", "2", "2", "4", "", "", "12");
-    addTaskManual("Network M2", "2", "4", "3", "", "", "15");
-  }
-
-  if (preset === "contention") {
-    addTaskManual("Comms L", "3", "0", "7", "1", "4", "13");
-    addTaskManual("Planner H", "1", "2", "4", "0", "2", "9");
-    addTaskManual("Monitor H2", "1", "4", "3", "0", "1", "11");
-    addTaskManual("Diagnostics M", "2", "3", "5", "", "", "16");
-  }
-
-  clearLogs();
-  compareList.innerHTML = "";
-  logMsg(`Loaded ${document.getElementById("presetSelect").selectedOptions[0].text}.`, "sys");
-}
-
-function resetApp() {
-  tasks = [];
-  lastResult = null;
-  renderTable();
-  clearLogs();
-  timelineDiv.innerHTML = "";
-  compareList.innerHTML = "";
-  updateMetrics(null);
-  renderChart([]);
-}
-
-function simulate(protocol, options = { animate: false, log: false }) {
-  let queue = tasks.map(t => ({
-    ...t,
-    currentPri: t.basePri,
-    remainingBurst: t.burst,
-    execTicks: 0,
-    mutexHoldTicksRemaining: 0,
-    isBlocked: false,
-    waiting: 0,
-    turnaround: 0
-  }));
-
-  let completed = [];
-  let time = 0;
-  let idleTicks = 0;
-  let inversionTicks = 0;
-  let blockedTicks = 0;
-  let deadlineMisses = 0;
-  let events = [];
-  let timeline = [];
-  let mutex = { lockedBy: null, ceilingPri: 1 };
-
-  if (protocol === "pcp") {
-    mutex.ceilingPri = queue.reduce((min, t) => t.reqRes ? Math.min(min, t.basePri) : min, 3);
-    events.push({ time, type: "sys", msg: `PCP ceiling set to ${priMap[mutex.ceilingPri]} priority.` });
-  }
-
-  while (queue.length > 0 && time < 80) {
-    let allArrived = queue.filter(t => t.arrival <= time);
-
-    allArrived.forEach(t => {
-      if (t.reqRes && t.execTicks === t.reqRes.startTick && t.mutexHoldTicksRemaining === 0) {
-        if (mutex.lockedBy === null) {
-          mutex.lockedBy = t.id;
-          t.mutexHoldTicksRemaining = Math.min(t.reqRes.holdTicks, t.remainingBurst);
-          events.push({ time, type: "normal", msg: `${t.name} acquired the shared mutex.` });
-          if (protocol === "pcp") {
-            t.currentPri = mutex.ceilingPri;
-            events.push({ time, type: "warn", msg: `PCP raised ${t.name} to ${priMap[t.currentPri]} priority.` });
-          }
-        } else if (mutex.lockedBy !== t.id && !t.isBlocked) {
-          t.isBlocked = true;
-          events.push({ time, type: "err", msg: `${t.name} blocked on mutex.` });
-          if (protocol === "pip") {
-            const holder = queue.find(q => q.id === mutex.lockedBy);
-            if (holder && holder.currentPri > t.currentPri) {
-              holder.currentPri = t.currentPri;
-              events.push({ time, type: "warn", msg: `PIP boosted ${holder.name} to ${priMap[t.currentPri]} priority.` });
-            }
-          }
-        }
-      }
-    });
-
-    let ready = queue
-      .filter(t => t.arrival <= time && !t.isBlocked)
-      .sort((a, b) => a.currentPri - b.currentPri || a.arrival - b.arrival);
-
-    let runningTask = ready[0] || null;
-    const blockedHigher = runningTask ? queue.find(t => t.isBlocked && t.basePri < runningTask.basePri) : null;
-
-    if (blockedHigher && protocol === "none") {
-      inversionTicks++;
-      events.push({
-        time,
-        type: "err",
-        msg: `Priority inversion: ${runningTask.name} runs while ${blockedHigher.name} waits for mutex.`
-      });
-    }
-
-    const snapshot = { time, runningId: runningTask ? runningTask.id : null, cells: {} };
-    queue.forEach(t => {
-      if (t.arrival > time) snapshot.cells[t.id] = "future";
-      else if (runningTask && t.id === runningTask.id) snapshot.cells[t.id] = "running";
-      else if (t.isBlocked) snapshot.cells[t.id] = "blocked";
-      else snapshot.cells[t.id] = "waiting";
-    });
-
-    if (runningTask) {
-      const isHolding = mutex.lockedBy === runningTask.id;
-      snapshot.holdingId = isHolding ? runningTask.id : null;
-      runningTask.execTicks++;
-      runningTask.remainingBurst--;
-      if (isHolding) runningTask.mutexHoldTicksRemaining--;
-
-      if (isHolding && runningTask.mutexHoldTicksRemaining === 0) {
-        mutex.lockedBy = null;
-        events.push({ time: time + 1, type: "normal", msg: `${runningTask.name} released the shared mutex.` });
-        if (protocol === "pip" || protocol === "pcp") {
-          runningTask.currentPri = runningTask.basePri;
-          events.push({ time: time + 1, type: "sys", msg: `${runningTask.name} returned to ${priMap[runningTask.basePri]} priority.` });
-        }
-        queue.filter(t => t.isBlocked).forEach(t => t.isBlocked = false);
-      }
-    } else {
-      idleTicks++;
-    }
-
-    blockedTicks += queue.filter(t => t.arrival <= time && t.isBlocked).length;
-    timeline.push(snapshot);
-    time++;
-
-    queue.forEach(t => {
-      if (t.arrival < time && t !== runningTask) t.waiting++;
-    });
-
-    if (runningTask && runningTask.remainingBurst === 0) {
-      runningTask.turnaround = time - runningTask.arrival;
-      runningTask.finishTime = time;
-      runningTask.deadlineMiss = runningTask.deadline !== null && time > runningTask.deadline;
-      if (runningTask.deadlineMiss) {
-        deadlineMisses++;
-        events.push({ time, type: "err", msg: `${runningTask.name} missed deadline t=${runningTask.deadline}.` });
-      }
-      completed.push(runningTask);
-      events.push({ time, type: "normal", msg: `${runningTask.name} completed.` });
-      queue = queue.filter(t => t.id !== runningTask.id);
-    }
-
-    if (!runningTask && allArrived.length && allArrived.every(t => t.isBlocked)) {
-      events.push({ time, type: "err", msg: "Deadlock detected: all active tasks are blocked." });
-      break;
-    }
-  }
-
-  return {
-    protocol,
-    time,
-    completed,
-    events,
-    timeline,
-    idleTicks,
-    inversionTicks,
-    blockedTicks,
-    deadlineMisses,
-    avgWaiting: completed.length ? completed.reduce((sum, t) => sum + t.waiting, 0) / completed.length : 0,
-    cpuUtil: time ? Math.round(((time - idleTicks) / time) * 100) : 0
-  };
-}
-
-async function runSimulation() {
-  if (!tasks.length) {
-    alert("Add or load tasks before running the simulation.");
-    return;
-  }
-
-  const runBtn = document.getElementById("runBtn");
-  runBtn.disabled = true;
-  runBtn.textContent = "Running";
-  clearLogs();
-  timelineDiv.innerHTML = "";
-  compareList.innerHTML = "";
-
-  const protocol = protocolSelect.value;
-  const result = simulate(protocol);
-  lastResult = result;
-  stepResult = null;
-  stepIndex = 0;
-
-  logMsg(`Simulation started with ${protocol.toUpperCase()} protocol.`, "sys");
-  updateMetrics(null);
-  renderChart([]);
-
-  const delay = Number(document.getElementById("speedRange").value);
-  for (let i = 0; i < result.timeline.length; i++) {
-    renderTimeline({ ...result, timeline: result.timeline.slice(0, i + 1) });
-    result.events.filter(e => e.time === result.timeline[i].time).forEach(e => logMsg(`[t=${e.time}] ${e.msg}`, e.type));
-    if (delay > 0) await new Promise(resolve => setTimeout(resolve, 700 - delay));
-  }
-
-  result.events.filter(e => e.time >= result.time).forEach(e => logMsg(`[t=${e.time}] ${e.msg}`, e.type));
-  logMsg(`Simulation finished in ${result.time} ticks.`, "sys");
-  updateMetrics(result);
-  renderChart(result.completed);
-  runBtn.disabled = false;
-  runBtn.textContent = "Run";
-}
-
-function stepSimulation() {
-  if (!tasks.length) {
-    alert("Load a scenario or add tasks first.");
-    return;
-  }
-
-  if (!stepResult || stepIndex >= stepResult.timeline.length || stepResult.protocol !== protocolSelect.value) {
-    clearLogs();
-    timelineDiv.innerHTML = "";
-    stepResult = simulate(protocolSelect.value);
-    lastResult = stepResult;
-    stepIndex = 0;
-    updateMetrics(null);
-    renderChart([]);
-    logMsg(`Step mode started with ${protocolSelect.value.toUpperCase()} protocol.`, "sys");
-  }
-
-  const current = stepResult.timeline[stepIndex];
-  renderTimeline({ ...stepResult, timeline: stepResult.timeline.slice(0, stepIndex + 1) });
-  stepResult.events.filter(e => e.time === current.time).forEach(e => logMsg(`[t=${e.time}] ${e.msg}`, e.type));
-  stepIndex++;
-
-  if (stepIndex >= stepResult.timeline.length) {
-    stepResult.events.filter(e => e.time >= stepResult.time).forEach(e => logMsg(`[t=${e.time}] ${e.msg}`, e.type));
-    logMsg(`Step simulation finished in ${stepResult.time} ticks.`, "sys");
-    updateMetrics(stepResult);
-    renderChart(stepResult.completed);
-  }
-}
-
-function compareProtocols() {
-  if (!tasks.length) {
-    alert("Load a scenario or add tasks first.");
-    return;
-  }
-  const results = ["none", "pip", "pcp"].map(protocol => simulate(protocol));
-  const maxTime = Math.max(...results.map(r => r.time), 1);
-  compareList.innerHTML = "";
-  results.forEach(result => {
-    const item = document.createElement("div");
-    item.className = "compare-item";
-    item.innerHTML = `
-      <strong>${result.protocol.toUpperCase()}</strong>
-      <div class="bar"><span style="width:${Math.max(5, (result.time / maxTime) * 100)}%"></span></div>
-      <span class="muted">${result.time} ticks, ${result.inversionTicks} inversion, ${result.deadlineMisses} miss</span>
-    `;
-    compareList.appendChild(item);
-  });
-}
-
-function exportReport() {
-  const result = lastResult || simulate(protocolSelect.value);
-  const rows = [
-    ["Protocol", result.protocol.toUpperCase()],
-    ["Finish Time", result.time],
-    ["Average Waiting", result.avgWaiting.toFixed(2)],
-    ["Inversion Ticks", result.inversionTicks],
-    ["Deadline Misses", result.deadlineMisses],
-    [],
-    ["Task", "Priority", "Arrival", "Burst", "Deadline", "Finish", "Waiting", "Turnaround", "Deadline Missed"],
-    ...result.completed.map(t => [
-      t.name,
-      priMap[t.basePri],
-      t.arrival,
-      t.burst,
-      t.deadline ?? "",
-      t.finishTime ?? "",
-      t.waiting,
-      t.turnaround,
-      t.deadlineMiss ? "YES" : "NO"
-    ])
-  ];
-
-  const csv = rows.map(row => row.map(cell => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\n");
-  const blob = new Blob([csv], { type: "text/csv" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `rtos-priority-inversion-${result.protocol}.csv`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-  logMsg("CSV report exported with protocol metrics and per-task timing.", "sys");
-}
-
-function renderTimeline(result) {
-  const ticks = result.timeline.length;
-  timelineDiv.style.setProperty("--ticks", ticks || 1);
-  timelineDiv.innerHTML = "";
-
-  const timeLane = document.createElement("div");
-  timeLane.className = "lane";
-  timeLane.innerHTML = `<div class="lane-label">Time</div>`;
-  result.timeline.forEach(step => {
-    const cell = document.createElement("div");
-    cell.className = "cell time";
-    cell.textContent = step.time;
-    timeLane.appendChild(cell);
-  });
-  timelineDiv.appendChild(timeLane);
-
-  tasks.forEach(task => {
-    const lane = document.createElement("div");
-    lane.className = "lane";
-    lane.innerHTML = `<div class="lane-label">${escapeHtml(task.name)}</div>`;
-    result.timeline.forEach(step => {
-      const state = step.cells[task.id] || "future";
-      const cell = document.createElement("div");
-      let content = "";
-      if (state === "running") {
-        cell.className = `cell ${priMap[task.basePri]}`;
-        content = step.holdingId === task.id ? "M" : priCode[priMap[task.basePri]];
-        if (step.holdingId === task.id) cell.classList.add("holding");
-      } else if (state === "blocked") {
-        cell.className = "cell blocked";
-        content = "B";
-      } else if (state === "waiting") {
-        cell.className = "cell waiting";
-        content = "W";
-      } else {
-        cell.className = "cell";
-      }
-      cell.textContent = content;
-      lane.appendChild(cell);
-    });
-    timelineDiv.appendChild(lane);
-  });
-}
-
-function updateMetrics(result) {
-  document.getElementById("mFinish").textContent = result ? result.time : "0";
-  document.getElementById("mWait").textContent = result ? result.avgWaiting.toFixed(1) : "0";
-  document.getElementById("mInvert").textContent = result ? result.inversionTicks : "0";
-  document.getElementById("mMiss").textContent = result ? result.deadlineMisses : "0";
-}
-
-function renderChart(data) {
-  if (chartInstance) chartInstance.destroy();
-  const ctx = document.getElementById("chart").getContext("2d");
-  chartInstance = new Chart(ctx, {
-    type: "bar",
-    data: {
-      labels: data.map(t => t.name),
-      datasets: [
-        { label: "Waiting Time", data: data.map(t => t.waiting), backgroundColor: "rgba(47, 128, 237, 0.82)", borderRadius: 6 },
-        { label: "Turnaround Time", data: data.map(t => t.turnaround), backgroundColor: "rgba(45, 212, 191, 0.78)", borderRadius: 6 },
-        { label: "Deadline", data: data.map(t => t.deadline ?? null), backgroundColor: "rgba(202, 163, 91, 0.72)", borderRadius: 6 }
-      ]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: { legend: { labels: { color: "#cbd7ea" } } },
-      scales: {
-        y: { beginAtZero: true, ticks: { color: "#9caec9" }, grid: { color: "rgba(226,232,240,0.09)" } },
-        x: { ticks: { color: "#9caec9" }, grid: { display: false } }
-      }
-    }
-  });
-}
-
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, char => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#039;"
-  })[char]);
-}
-
-updateProtocolDetails();
-loadPreset();
-renderChart([]);
-</script>
-</body>
-</html>
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>NEXUS OS</title><style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark;--bg:#05070D;--navy:#0B1220;--cy:#00D9FF;--vi:#8B5CF6;--g:#34d399;--am:#fbbf24;--rd:#ff5d73;--tx:#e6edf7;--mu:#8a97ab}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.55 system-ui,Segoe UI,Arial,sans-serif;min-height:100vh}
+#bg{position:fixed;inset:0;z-index:0;width:100%;height:100%}#wrap{position:relative;z-index:1;max-width:1100px;margin:auto;padding:0 16px 60px}
+nav{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:10px 0;background:linear-gradient(var(--bg),transparent)}
+nav b{background:linear-gradient(90deg,var(--cy),var(--vi));-webkit-background-clip:text;background-clip:text;color:transparent;margin-right:10px;font-size:18px;letter-spacing:2px}
+nav a,.btn{color:var(--tx);text-decoration:none;border:1px solid #ffffff22;background:#ffffff0d;backdrop-filter:blur(8px);padding:6px 12px;border-radius:10px;cursor:pointer;font:inherit;font-size:13px}
+nav a.on,.btn:hover,nav a:hover{border-color:var(--cy);box-shadow:0 0 14px #00d9ff55}.btn.p{background:linear-gradient(90deg,#00a8c8,var(--vi));border:0;font-weight:600}.btn.d{border-color:var(--rd);color:var(--rd)}
+.card{background:#0b1220cc;border:1px solid #00d9ff33;border-radius:16px;padding:16px;margin:12px 0;backdrop-filter:blur(10px);box-shadow:0 0 30px #8b5cf622}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}h1{font-size:clamp(40px,10vw,84px);margin:60px 0 0;letter-spacing:6px;background:linear-gradient(90deg,var(--cy),var(--vi));-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:0 0 40px #00d9ff55}
+h2{margin:6px 0 10px;color:var(--cy);font-size:20px}h3{margin:4px 0;font-size:15px;color:var(--vi)}.mu{color:var(--mu)}
+table{border-collapse:collapse;margin:4px 0;font-size:13px}td,th{border:1px solid #ffffff22;padding:4px 9px;text-align:center}th{color:var(--cy)}.sc{overflow-x:auto}
+.b{padding:2px 9px;border-radius:99px;font-size:12px;border:1px solid}.RUNNING{color:var(--g)}.READY{color:var(--cy)}.WAITING{color:var(--am);animation:pu 1.4s infinite}.DEADLOCKED{color:var(--rd);animation:pu .7s infinite}.COMPLETED{color:var(--g)}.TERMINATED{color:var(--mu)}
+@keyframes pu{50%{opacity:.35}}canvas.g{width:100%;height:320px;display:block;border-radius:12px;background:#05070d99}
+select,input{background:#05070D;color:var(--tx);border:1px solid #ffffff33;border-radius:8px;padding:5px 8px;font:inherit;font-size:13px}.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.ev{font-size:12px;max-height:200px;overflow:auto}.ev div{border-bottom:1px solid #ffffff11;padding:2px 0}.warn{border-color:var(--rd);box-shadow:0 0 30px #ff5d7355}.ok{border-color:var(--g);box-shadow:0 0 30px #34d39955}
+pre{background:#05070D;padding:10px;border-radius:10px;overflow-x:auto;font-size:12px}.step{display:inline-block;width:26px;height:26px;line-height:26px;text-align:center;border-radius:50%;border:1px solid #ffffff44;margin:2px;font-size:12px}.step.on{background:var(--vi);border-color:var(--cy)}
+.fx{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:6;display:flex;gap:8px;align-items:center;background:#0b1220ee;border:1px solid var(--cy);border-radius:14px;padding:8px 12px;box-shadow:0 0 24px #00d9ff55}.pg{width:140px;height:6px;background:#ffffff22;border-radius:9px;overflow:hidden}.pg i{display:block;height:100%;background:linear-gradient(90deg,var(--cy),var(--vi));transition:width .5s}
+</style></head><body><canvas id="bg"></canvas><div id="wrap"><nav id="nav"></nav><div id="app"></div></div><script>
+// ===== ENGINE (real state: all pages read from this) =====
+let P,R,A,Q,EV;const $=s=>document.querySelector(s);
+function reset(){P=[];R=[];A={};Q={};EV=[]}reset();
+const a=(p,r)=>A[p+'|'+r]||0,q=(p,r)=>Q[p+'|'+r]||0;
+const log=m=>{EV.unshift(new Date().toLocaleTimeString()+'  '+m)};
+const avail=r=>R.find(x=>x.id==r).n-P.reduce((s,p)=>s+a(p.id,r),0);
+const held=p=>R.reduce((s,r)=>s+a(p,r.id),0),waits=p=>R.reduce((s,r)=>s+q(p,r.id),0);
+function addP(id,pri){if(!id||P.some(p=>p.id==id))return alert('Process id empty or already exists');P.push({id,pri:+pri||1,end:''});log('Process '+id+' created (priority '+pri+')')}
+function addR(id,n){if(!id||R.some(r=>r.id==id))return alert('Resource id empty or already exists');R.push({id,n:Math.max(1,+n||1)});log('Resource '+id+' created with '+n+' instance(s)')}
+function request(p,r){if(!p||!r)return;const P0=P.find(x=>x.id==p);if(P0.end)return alert(p+' is already '+P0.end);
+ if(avail(r)>0){A[p+'|'+r]=a(p,r)+1;log(p+' requested '+r+' and it was FREE, so it is allocated')}else{Q[p+'|'+r]=q(p,r)+1;log(p+' requested '+r+' but no instance is free, so '+p+' now WAITS')}}
+function grant(){let ch=true;while(ch){ch=false;for(const p of P)for(const r of R)if(q(p.id,r.id)>0&&avail(r.id)>0){Q[p.id+'|'+r.id]--;A[p.id+'|'+r.id]=a(p.id,r.id)+1;log('Waiting request granted: '+r.id+' → '+p.id);ch=true}}}
+function release(p,r){if(a(p,r)<1)return alert(p+' does not hold '+r);A[p+'|'+r]--;log(p+' released one instance of '+r);grant()}
+function endProc(id,mode){R.forEach(r=>{A[id+'|'+r.id]=0;Q[id+'|'+r.id]=0});P.find(x=>x.id==id).end=mode;log(id+' '+mode+'; all its resources were released');grant()}
+function state(p){if(p.end)return p.end;if(detect().dead.includes(p.id))return'DEADLOCKED';if(waits(p.id))return'WAITING';return held(p.id)?'RUNNING':'READY'}
+// Multi-instance detection algorithm (Work / Finish). A cycle alone does NOT prove deadlock.
+function detect(){const w={},f={},tr=[];R.forEach(r=>w[r.id]=avail(r.id));P.forEach(p=>f[p.id]=held(p.id)==0);
+ tr.push({n:'Start: Work = Available. A process that holds nothing starts with Finish = true.',w:{...w},f:{...f}});
+ let ch=true;while(ch){ch=false;for(const p of P){if(f[p.id])continue;if(R.every(r=>q(p.id,r.id)<=w[r.id])){R.forEach(r=>w[r.id]+=a(p.id,r.id));f[p.id]=true;ch=true;tr.push({n:p.id+': Request ≤ Work, so it can finish. Work = Work + Allocation('+p.id+')',w:{...w},f:{...f}})}}}
+ const dead=P.filter(p=>!f[p.id]).map(p=>p.id);return{dead,tr}}
+function cost(id){const p=P.find(x=>x.id==id);return p.pri*10+held(id)}
+function victim(){const d=detect().dead;if(!d.length)return null;return d.reduce((b,x)=>cost(x)<=cost(b)?x:b)}
+function why(v){const p=P.find(x=>x.id==v);return v+' has the lowest cost (priority '+p.pri+' × 10 + '+held(v)+' resource(s) held = '+cost(v)+'), so killing it loses the least work.'}
+function autoRecover(){const v=victim();if(!v)return[];log('Victim chosen: '+why(v));endProc(v,'TERMINATED');const seq=[];let ch=true;
+ while(ch){ch=false;for(const p of P)if(!p.end&&!waits(p.id)&&held(p.id)){endProc(p.id,'COMPLETED');seq.push(p.id);ch=true}}return seq}
+function bankerSafe(){return detect().dead.length==0}
+// ===== SCENARIOS =====
+const SC={three:{n:'Three-process circular wait',e:'Deadlock P1,P2,P3',P:['P1','P2','P3'],R:[['R1',1],['R2',1],['R3',1]],A:[['P1','R1'],['P2','R2'],['P3','R3']],Q:[['P1','R2'],['P2','R3'],['P3','R1']]},
+two:{n:'Two-process deadlock',e:'Deadlock P1,P2',P:['P1','P2'],R:[['R1',1],['R2',1]],A:[['P1','R1'],['P2','R2']],Q:[['P1','R2'],['P2','R1']]},
+multi:{n:'Multiple instances: cycle but NO deadlock',e:'No deadlock (P3 will release R1)',P:['P1','P2','P3'],R:[['R1',2],['R2',1]],A:[['P1','R1'],['P3','R1'],['P2','R2']],Q:[['P1','R2'],['P2','R1']]},
+cont:{n:'Contention without deadlock',e:'No deadlock (P2 waits only for P1, who is running)',P:['P1','P2'],R:[['R1',1]],A:[['P1','R1']],Q:[['P2','R1']]},
+norm:{n:'Normal execution',e:'No deadlock',P:['P1','P2'],R:[['R1',1],['R2',1]],A:[['P1','R1'],['P2','R2']],Q:[]}};
+function load(k){const s=SC[k];reset();s.P.forEach(x=>addP(x,1));s.R.forEach(x=>addR(x[0],x[1]));s.A.forEach(x=>A[x[0]+'|'+x[1]]=a(x[0],x[1])+1);s.Q.forEach(x=>Q[x[0]+'|'+x[1]]=1);log('Scenario loaded: '+s.n);cur=k;render()}
+// ===== VIEW HELPERS =====
+const mat=(t,F)=>`<div class="sc"><table><tr><th>${t}</th>${R.map(r=>`<th>${r.id}</th>`).join('')}</tr>${P.map(p=>`<tr><td>${p.id}</td>${R.map(r=>`<td>${F(p.id,r.id)}</td>`).join('')}</tr>`).join('')}</table></div>`;
+const matrices=()=>`<div class="grid"><div>${mat('Allocation',a)}</div><div>${mat('Request',q)}</div></div><div class="sc"><table><tr><th>Available</th>${R.map(r=>`<th>${r.id}</th>`).join('')}</tr><tr><td>vector</td>${R.map(r=>`<td>${avail(r.id)}/${r.n}</td>`).join('')}</tr></table></div>`;
+const procTable=()=>`<div class="sc"><table><tr><th>PID</th><th>Priority</th><th>State</th><th>Holds</th><th>Waits for</th></tr>${P.map(p=>{const s=state(p);return`<tr><td>${p.id}</td><td>${p.pri}</td><td><span class="b ${s}">${s}</span></td><td>${R.filter(r=>a(p.id,r.id)).map(r=>r.id+'×'+a(p.id,r.id)).join(', ')||'-'}</td><td>${R.filter(r=>q(p.id,r.id)).map(r=>r.id).join(', ')||'-'}</td></tr>`}).join('')||'<tr><td colspan=5>No processes yet</td></tr>'}</table></div>`;
+const traceHTML=()=>{const d=detect();return`<div class="sc"><table><tr><th>Iter</th><th>Work</th><th>Finish</th><th>What happened</th></tr>${d.tr.map((t,i)=>`<tr><td>${i}</td><td>[${R.map(r=>t.w[r.id]).join(', ')}]</td><td>${P.map(p=>p.id+':'+(t.f[p.id]?'T':'F')).join(' ')}</td><td style="text-align:left">${t.n}</td></tr>`).join('')}</table></div><p><b style="color:${d.dead.length?'var(--rd)':'var(--g)'}">${d.dead.length?'DEADLOCK: '+d.dead.join(', ')+' can never finish (Finish = false).':'No deadlock: every process can finish in some order.'}</b></p>`};
+const evHTML=()=>`<div class="ev">${EV.map(e=>`<div>${e}</div>`).join('')||'<div class="mu">No events yet</div>'}</div>`;
+function explain(){const d=detect();if(!P.length)return'The system is empty. Create processes and resources, or load a scenario.';return EV.slice(0,3).join('<br>')+'<br><br>'+(d.dead.length?'⚠ '+d.dead.join(', ')+' are stuck in a circular wait: each holds something another needs, and nobody can release.':'System is safe right now.')}
+function draw(id){const c=document.getElementById(id);if(!c)return;const W=c.width=c.clientWidth*2,H=c.height=c.clientHeight*2,x=c.getContext('2d');const d=detect().dead,N=P.length+R.length;if(!N){x.fillStyle='#8a97ab';x.font='28px sans-serif';x.fillText('Graph is empty',W/2-80,H/2);return}
+ const pos={};[...P.map(p=>p.id),...R.map(r=>r.id)].forEach((k,i)=>{const t=i/N*6.283-1.57;pos[k]=[W/2+Math.cos(t)*W*.36,H/2+Math.sin(t)*H*.36]});
+ const arrow=(f,t,col,off)=>{const[x1,y1]=pos[f],[x2,y2]=pos[t],ang=Math.atan2(y2-y1,x2-x1),sx=x1+Math.cos(ang)*40,sy=y1+Math.sin(ang)*40,ex=x2-Math.cos(ang)*44,ey=y2-Math.sin(ang)*44;x.strokeStyle=x.fillStyle=col;x.lineWidth=4;x.setLineDash(col=='#fbbf24'?[12,8]:[]);x.beginPath();x.moveTo(sx,sy);x.lineTo(ex,ey);x.stroke();x.setLineDash([]);x.beginPath();x.moveTo(ex,ey);x.lineTo(ex-18*Math.cos(ang-.4),ey-18*Math.sin(ang-.4));x.lineTo(ex-18*Math.cos(ang+.4),ey-18*Math.sin(ang+.4));x.fill()};
+ P.forEach(p=>R.forEach(r=>{if(a(p.id,r.id))arrow(r.id,p.id,d.includes(p.id)?'#ff5d73':'#34d399');if(q(p.id,r.id))arrow(p.id,r.id,d.includes(p.id)?'#ff5d73':'#fbbf24')}));
+ x.font='bold 26px sans-serif';x.textAlign='center';x.textBaseline='middle';
+ P.forEach(p=>{const[px,py]=pos[p.id],col=p.end?'#8a97ab':d.includes(p.id)?'#ff5d73':waits(p.id)?'#fbbf24':'#00D9FF';x.shadowColor=col;x.shadowBlur=24;x.fillStyle='#0B1220';x.strokeStyle=col;x.lineWidth=5;x.beginPath();x.arc(px,py,38,0,7);x.fill();x.stroke();x.shadowBlur=0;x.fillStyle=col;x.fillText(p.id,px,py)});
+ R.forEach(r=>{const[px,py]=pos[r.id];x.shadowColor='#8B5CF6';x.shadowBlur=24;x.fillStyle='#0B1220';x.strokeStyle='#8B5CF6';x.lineWidth=5;x.fillRect(px-34,py-34,68,68);x.strokeRect(px-34,py-34,68,68);x.shadowBlur=0;x.fillStyle='#c4b5fd';x.fillText(r.id,px,py-8);x.font='18px sans-serif';x.fillText(avail(r.id)+'/'+r.n+' free',px,py+16);x.font='bold 26px sans-serif'})}
+const legend='<p class="mu" style="font-size:12px">● circle = process, ■ square = resource · green arrow: allocated (R→P) · amber dashed: waiting request (P→R) · red: deadlocked</p>';
+// ===== PAGES =====
+let page='home',cur='',lang='en',step=-1,timer=null,speed=1,motion=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+const opts=L=>L.map(x=>`<option>${x.id}</option>`).join('');
+const pages={
+home:()=>`<div style="text-align:center"><h1>NEXUS OS</h1><h2 style="font-size:22px">Automated Deadlock Detection &amp; Recovery System</h2><p class="mu" style="max-width:640px;margin:10px auto">A simulation platform that visualizes resource allocation, circular wait, deadlock detection and recovery. Every result comes from a real algorithm running on the state you see.</p>
+<div class="row" style="justify-content:center"><a class="btn p" href="#demo">▶ Watch Auto Demo</a><a class="btn" href="#lab">Start Live Simulation</a><a class="btn" href="#learn">Learn Deadlocks</a><a class="btn" href="#about">Project Info</a></div></div>
+<div class="grid"><div class="card"><h2>How it works</h2>1. Processes request and hold resources.<br>2. The engine builds Allocation, Request and Available.<br>3. The Work/Finish algorithm finds processes that can never finish.<br>4. Recovery picks a low-cost victim and re-runs detection.</div>
+<div class="card"><h2>Why it matters</h2>A deadlocked system freezes silently: processes wait forever, CPU sits idle and users see hung programs. Detection plus recovery restores progress.</div>
+<div class="card"><h2>Key capabilities</h2>Multi-instance detection with step trace · resource allocation graph · cost-based victim selection · terminate / preempt / rollback · 5 ready scenarios · English + Hinglish learning center.</div></div>`,
+demo:()=>{const T=['Initialization','Resource allocation','Resource requests','Deadlock formation','Deadlock detection','Recovery options','Automatic recovery','System restored','Summary &amp; solution'];
+const X=['Creating processes P1, P2, P3 and resources R1, R2, R3 (one instance each). Nothing is allocated yet.','Allocating R1→P1, R2→P2, R3→P3. Each process now holds one resource. Arrows point resource→process.','P1 asks for R2, P2 asks for R3, P3 asks for R1. All are already taken, so every process changes to WAITING.','Cycle formed: P1 → R2 → P2 → R3 → P3 → R1 → P1. Each process waits for a resource held by the next one. None can ever proceed.','Running the real algorithm: Work = Available = [0,0,0]. No process has Request ≤ Work, so nobody can finish. All Finish values stay F: P1, P2, P3 are deadlocked.','Four ways out: <b>Termination</b> (kill a victim), <b>Preemption</b> (take a resource away), <b>Rollback</b> (restart from a checkpoint), <b>Safe reallocation</b> (re-grant in a safe order). The demo uses termination.','Victim: P3. Reason: lowest cost, tie broken by latest process. P3 terminated, R3 released → P2 gets R3 and completes, releases R2 → P1 gets R2 and completes. Every operation changed the backend state.','Deadlock cleared. Execution order after recovery: P2, P1 (P3 was terminated). Compare the Before / After boxes below.','<b>Problem:</b> P1, P2 and P3 formed a circular wait and the system froze.<br><b>Detection:</b> the Work/Finish algorithm left all three with Finish = F, so all were deadlocked.<br><b>Solution:</b> terminate the lowest-cost victim (P3). Its R3 broke the chain, so P2 and then P1 completed.<br><b>Result:</b> 0 deadlocked processes, all resources free again.<br><b>Prevention:</b> order resources globally (breaks circular wait), request everything at once (breaks hold and wait), or stay in safe states with the Banker algorithm.'];
+const dd=detect(),bad=dd.dead.length>0;
+return`<div class="card ${step==7?'ok':bad?'warn':''}"><h2>Auto Explain Mode</h2>${step<0?'<p>Click to run the complete teacher demo with the P1/P2/P3 dataset.</p>':''}<div class="row"><button class="btn p" onclick="go(0);play()">START COMPLETE DEADLOCK DEMONSTRATION</button><button class="btn" onclick="presentation()">🎬 Presentation Mode (fullscreen + voice)</button><button class="btn" onclick="pauseD()">⏸ Pause</button><button class="btn" onclick="play()">▶ Resume</button><button class="btn" onclick="go(0);play()">↻ Replay</button><label class="mu">Speed <select onchange="speed=+this.value"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label></div>
+<div>${T.map((t,i)=>`<span class="step ${i==step?'on':''}" title="${t}" onclick="go(${i})" style="cursor:pointer">${i+1}</span>`).join('')}</div></div>
+${step>=0?`<div id="sc8" class="card ${step>=7?'ok':bad?'warn':''}"><h2>Step ${step+1}: ${T[step]}</h2><p>${X[step]}</p>${step==5?'<button class="btn d" onclick="go(6)">EXECUTE AUTOMATIC RECOVERY</button>':''}${step==6?'<p><b>Log:</b></p>'+evHTML():''}${step>=7?'<div class="row"><button class="btn" onclick="go(0);play()">Replay Demo</button><a class="btn" href="#lab">Try Another Scenario</a><a class="btn p" href="#lab">Go to Simulation Lab</a></div><div class="grid"><div class="card"><h3>Before</h3>3 processes DEADLOCKED, available [0,0,0]</div><div class="card"><h3>After</h3>P3 TERMINATED, P1 &amp; P2 COMPLETED, available ['+R.map(r=>avail(r.id)).join(', ')+']</div></div>':''}</div>
+<div class="card"><h2>Resource Allocation Graph</h2><canvas class="g" id="cv"></canvas>${legend}</div>
+<div class="card">${matrices()}</div>${step>=4&&step<6?`<div class="card"><h2>Detection trace</h2>${traceHTML()}</div>`:''}<div class="card"><h2>Processes</h2>${procTable()}</div><div class="fx"><button class="btn" onclick="pauseD()">⏸</button><button class="btn" onclick="play()">▶</button><button class="btn" onclick="go(0);play()">↻</button><div class="pg"><i style="width:${(step+1)/9*100}%"></i></div><span class="mu">${step+1}/9</span><button class="btn" onclick="voice=!voice;if(!voice)speechSynthesis.cancel();render()">${voice?'🔊':'🔇'}</button></div>`:''}`},
+lab:()=>{const d=detect(),v=victim();return`<div class="card"><h2>Live Simulation Lab</h2><div class="row"><span class="mu">Scenarios:</span>${Object.keys(SC).map(k=>`<button class="btn" onclick="load('${k}')">${SC[k].n}</button>`).join('')}<button class="btn d" onclick="reset();cur='';render()">Reset</button></div>${cur?`<p class="mu">Expected: ${SC[cur].e} · Actual: <b style="color:${d.dead.length?'var(--rd)':'var(--g)'}">${d.dead.length?'Deadlock '+d.dead.join(','):'No deadlock'}</b> ${(!!d.dead.length)==SC[cur].e.startsWith('Deadlock')?'✔ matches':'✖ mismatch'}</p>`:''}
+<div class="row"><input id="pn" placeholder="Process id" size=8><input id="pp" type="number" value="1" min="1" style="width:60px" title="priority"><button class="btn" onclick="addP($('#pn').value.trim(),$('#pp').value);render()">+ Process</button><input id="rn" placeholder="Resource id" size=8><input id="ri" type="number" value="1" min="1" style="width:60px" title="instances"><button class="btn" onclick="addR($('#rn').value.trim(),$('#ri').value);render()">+ Resource</button></div>
+<div class="row"><select id="sp">${opts(P)}</select><select id="sr">${opts(R)}</select><button class="btn p" onclick="request($('#sp').value,$('#sr').value);render()">Request / Allocate</button><button class="btn" onclick="release($('#sp').value,$('#sr').value);render()">Release</button><button class="btn" onclick="finishP()">Complete process</button><button class="btn d" onclick="delP()">Delete process</button><button class="btn d" onclick="delR()">Delete resource</button><button class="btn" onclick="setPri()">Set priority</button><button class="btn" onclick="setInst()">Set instances</button></div></div>
+<div class="grid"><div class="card"><h2>Resource Allocation Graph</h2><canvas class="g" id="cv"></canvas>${legend}</div><div class="card"><h2>What is happening?</h2><p>${explain()}</p><h3>Events</h3>${evHTML()}</div></div>
+<div class="card"><h2>Processes</h2>${procTable()}<h2>Resources</h2><div class="sc"><table><tr><th>ID</th><th>Total</th><th>Available</th><th>Allocated</th><th>Owners</th></tr>${R.map(r=>`<tr><td>${r.id}</td><td>${r.n}</td><td>${avail(r.id)}</td><td>${r.n-avail(r.id)}</td><td>${P.filter(p=>a(p.id,r.id)).map(p=>p.id).join(', ')||'-'}</td></tr>`).join('')}</table></div>${matrices()}</div>
+<div class="card ${d.dead.length?'warn':''}"><h2>Deadlock Detection Center</h2><p class="mu">Wait-for graph: ${waitFor()||'no waiting edges'}</p>${traceHTML()}</div>
+<div class="card"><h2>Recovery Center</h2>${v?`<p>Selected victim: <b>${v}</b>. ${why(v)} It would release: ${R.filter(r=>a(v,r.id)).map(r=>r.id+'×'+a(v,r.id)).join(', ')||'nothing'}.</p><div class="row"><button class="btn d" onclick="rec('term')">Terminate victim</button><button class="btn d" onclick="rec('pre')">Preempt one resource</button><button class="btn d" onclick="rec('roll')">Rollback victim</button><button class="btn p" onclick="rec('auto')">Auto recover (all)</button></div>`:'<p class="mu">No deadlock detected, so there is nothing to recover from.</p>'}</div>`},
+learn:()=>{const H=lang=='hi';const t=[['Deadlock','Processes ka ek group jisme har process aisa resource maang raha hai jo dusre ke paas hai, aur koi release nahi karta. Sab hamesha ke liye ruk jate hain.','A set of processes where each waits for a resource held by another, so none can ever proceed.'],
+['4 necessary conditions','Mutual exclusion (resource ek time par ek hi use kare), Hold and wait (ek rakho dusra maango), No preemption (zabardasti cheen nahi sakte), Circular wait (gol chain). Chaaron ek saath ho tabhi deadlock.','Mutual exclusion, hold and wait, no preemption, circular wait. All four must hold together.'],
+['Resource Allocation Graph','Process = circle, resource = square. Request edge P→R, allocation edge R→P. Single instance mein cycle = deadlock. Multiple instances mein cycle ka matlab deadlock zaroori nahi.','Circle = process, square = resource. Request edge P→R, assignment edge R→P. With one instance per resource a cycle means deadlock; with many instances it only means possible deadlock.'],
+['Wait-for graph','RAG se resource nodes hata do. P1→P2 ka matlab P1, P2 ke resource ka intezar kar raha hai. Is graph mein cycle dhundo.','Remove resource nodes from the RAG. Edge Pi→Pj means Pi waits for Pj. A cycle means deadlock (single instance).'],
+['Detection algorithm','Work = Available. Jo process kuch hold nahi karta uska Finish = true. Aisa process dhundo jiska Request ≤ Work ho, Work += Allocation, Finish = true. End mein jinka Finish false hai wo deadlocked hain.','Work = Available. Finish[i] = true if Allocation[i] is zero. Find i with Finish false and Request[i] ≤ Work; do Work += Allocation[i]; Finish[i] = true. Finish false at the end means deadlocked.'],
+['Banker algorithm / safe state','Need = Max − Allocation. Agar koi safe sequence hai jisme sab process poore ho sakte hain to state safe hai, warna unsafe. Safe state mein deadlock nahi hota.','Need = Max − Allocation. If some order lets every process finish, the state is safe, otherwise unsafe. A safe state cannot deadlock.'],
+['Prevention, avoidance, detection, recovery','Prevention: 4 conditions mein se ek todo. Avoidance: Banker se safe rehna. Detection: hone do, phir pakdo. Recovery: process kill, resource preempt, rollback.','Prevention breaks one condition. Avoidance stays safe (Banker). Detection lets it happen then finds it. Recovery: terminate, preempt or roll back.']];
+return`<div class="card"><h2>Algorithm Learning Center</h2><div class="row"><button class="btn ${H?'':'p'}" onclick="lang='en';render()">English</button><button class="btn ${H?'p':''}" onclick="lang='hi';render()">Hinglish</button></div></div>${t.map(x=>`<div class="card"><h3>${x[0]}</h3>${H?x[1]:x[2]}</div>`).join('')}<div class="card"><h3>Pseudocode</h3><pre>Work = Available
+for i: Finish[i] = (Allocation[i] == 0)
+while exists i: !Finish[i] and Request[i] &lt;= Work:
+    Work += Allocation[i]; Finish[i] = true
+deadlocked = { i : !Finish[i] }</pre><a class="btn p" href="#demo">See it run in Auto Demo</a></div>`},
+about:()=>`<div class="card"><h2>Project Information</h2><p><b>NEXUS OS — Automated Deadlock Detection &amp; Recovery System</b><br>Course: CSE316 Operating Systems · Problem #16: Automated Deadlock Detection Tool</p><div class="row"><input placeholder="Student name" size=18><input placeholder="Reg. number" size=12><input placeholder="Section" size=8></div><p class="mu">Team fields are empty on purpose. Fill them yourself.</p></div>
+<div class="grid"><div class="card"><h3>Objectives</h3>Detect circular wait automatically; support multiple resource instances correctly; suggest and run recovery; explain every step.</div><div class="card"><h3>Algorithms</h3>Work/Finish detection (multi-instance), wait-for graph, cost-based victim selection, termination / preemption / rollback.</div><div class="card"><h3>Technology</h3>HTML, CSS, JavaScript, Canvas. The engine runs in the browser, no server needed.</div><div class="card"><h3>Limitations</h3>No 3D view, no persistence, no PDF export, no Banker Max-matrix input, no separate FastAPI backend.</div></div>
+<div class="card"><h2>Viva quick answers</h2><b>Does a cycle always mean deadlock?</b> Only with single-instance resources.<br><b>How is deadlock found?</b> Work/Finish algorithm, processes left with Finish = false.<br><b>How is the victim chosen?</b> Lowest cost = priority×10 + resources held.<br><b>Detection vs avoidance?</b> Detection finds it after it happens, avoidance never enters unsafe states.</div>`};
+const waitFor=()=>{const e=[];P.forEach(p=>R.forEach(r=>{if(q(p.id,r.id))P.forEach(o=>{if(o.id!=p.id&&a(o.id,r.id))e.push(p.id+' → '+o.id)})}));return e.join(', ')};
+// ===== ACTIONS =====
+function sel(){return[$('#sp')?.value,$('#sr')?.value]}
+function finishP(){const[p]=sel();if(!p)return;if(waits(p))return alert(p+' is waiting, so it cannot complete');endProc(p,'COMPLETED');render()}
+function delP(){const[p]=sel();if(!p||!confirm('Delete '+p+'?'))return;endProc(p,'');P=P.filter(x=>x.id!=p);log(p+' deleted');render()}
+function delR(){const[,r]=sel();if(!r||!confirm('Delete '+r+'?'))return;P.forEach(p=>{delete A[p.id+'|'+r];delete Q[p.id+'|'+r]});R=R.filter(x=>x.id!=r);log(r+' deleted');grant();render()}
+function setPri(){const[p]=sel();const n=prompt('New priority (higher = more important)');if(p&&n){P.find(x=>x.id==p).pri=+n||1;log(p+' priority set to '+n);render()}}
+function setInst(){const[,r]=sel();const n=+prompt('New total instances');const used=R.length?R.find(x=>x.id==r).n-avail(r):0;if(!r||!n||n<used)return alert('Must be at least the '+used+' already allocated');R.find(x=>x.id==r).n=n;log(r+' now has '+n+' instances');grant();render()}
+function rec(m){const v=victim();if(!v)return;if(!confirm('This is a destructive simulated action on '+v+'. Continue?'))return;
+ if(m=='auto')autoRecover();else if(m=='term'){log('Victim: '+why(v));endProc(v,'TERMINATED')}
+ else if(m=='pre'){const r=R.find(r=>a(v,r.id));A[v+'|'+r.id]--;Q[v+'|'+r.id]=q(v,r.id)+1;log('Preempted one '+r.id+' from '+v+' (it must request it again)');grant()}
+ else{endProc(v,'');P.find(x=>x.id==v).end='';log(v+' rolled back to start; it can request resources again')}render()}
+function build(i){reset();const ids=['P1','P2','P3'];if(i>=0){ids.forEach(x=>addP(x,1));['R1','R2','R3'].forEach(x=>addR(x,1))}
+ if(i>=1)ids.forEach((p,k)=>request(p,'R'+(k+1)));if(i>=2)ids.forEach((p,k)=>request(p,'R'+((k+1)%3+1)));if(i>=6){autoRecover();}}
+let voice=false;
+function say(){if(!voice||!window.speechSynthesis||page!='demo')return;speechSynthesis.cancel();const e=$('#sc8 p');if(e){const u=new SpeechSynthesisUtterance(e.textContent);u.rate=speed;speechSynthesis.speak(u)}}
+function go(i){step=i;build(i);render();setTimeout(()=>{const e=$('#sc8');if(e)e.scrollIntoView({behavior:motion?'smooth':'auto',block:'start'});say()},80)}
+function presentation(){if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>{});voice=true;go(0);play()}
+function play(){clearInterval(timer);timer=setInterval(()=>{if(step>=8||step==5){clearInterval(timer);return}go(step+1)},2800/speed)}
+function pauseD(){clearInterval(timer)}
+// ===== SHELL =====
+const NAV=[['home','Home'],['demo','Auto Demo'],['lab','Simulation Lab'],['learn','Learn'],['about','Project']];
+function render(){$('#nav').innerHTML='<b>NEXUS OS</b>'+NAV.map(n=>`<a href="#${n[0]}" class="${n[0]==page?'on':''}">${n[1]}</a>`).join('')+`<a onclick="motion=!motion;render()">Motion: ${motion?'on':'off'}</a><a onclick="document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()">Fullscreen</a>`;
+ $('#app').innerHTML=pages[page]();draw('cv')}
+function route(){const h=location.hash.slice(1);if(pages[h]){if(h!=page&&page=='demo')pauseD();page=h;if(h=='lab'&&!P.length&&!cur)load('three');else render()}else{page='home';render()}window.scrollTo(0,0)}
+addEventListener('hashchange',route);addEventListener('resize',()=>draw('cv'));
+// ===== BACKGROUND (persistent, reacts to deadlock state) =====
+const bg=$('#bg'),bx=bg.getContext('2d');let pts=[];
+function bgInit(){bg.width=innerWidth;bg.height=innerHeight;pts=Array.from({length:60},()=>({x:Math.random()*bg.width,y:Math.random()*bg.height,vx:(Math.random()-.5)*.5,vy:(Math.random()-.5)*.5}))}
+function tick(){bx.clearRect(0,0,bg.width,bg.height);const red=P.length&&detect().dead.length,col=red?'255,93,115':'0,217,255';
+ pts.forEach(p=>{if(motion){p.x=(p.x+p.vx+bg.width)%bg.width;p.y=(p.y+p.vy+bg.height)%bg.height}bx.fillStyle='rgba('+col+',.7)';bx.fillRect(p.x,p.y,2,2)});
+ for(let i=0;i<pts.length;i++)for(let j=i+1;j<pts.length;j++){const d=Math.hypot(pts[i].x-pts[j].x,pts[i].y-pts[j].y);if(d<120){bx.strokeStyle='rgba('+col+','+(.18-d/800)+')';bx.beginPath();bx.moveTo(pts[i].x,pts[i].y);bx.lineTo(pts[j].x,pts[j].y);bx.stroke()}}
+ core();requestAnimationFrame(tick)}
+// Rotating 3D core: points on a sphere, projected to 2D, turns red when a deadlock exists
+let ang=0;const SP=Array.from({length:70},(_,i)=>{const y=1-2*(i+.5)/70,r=Math.sqrt(1-y*y),t=i*2.399963;return[Math.cos(t)*r,y,Math.sin(t)*r]});
+function core(){if(motion)ang+=.004;const red=P.length&&detect().dead.length,col=red?'255,93,115':'0,217,255',cx=bg.width*.5,cy=bg.height*.42,R0=Math.min(bg.width,bg.height)*.28,c=Math.cos(ang),s=Math.sin(ang);
+ const pr=SP.map(([x,y,z])=>{const X=x*c+z*s,Z=-x*s+z*c,f=1/(1.8-Z*.5);return[cx+X*R0*f*1.3,cy+y*R0*f*1.3,Z]});
+ for(let i=0;i<pr.length;i++)for(let j=i+1;j<pr.length;j++){const d=Math.hypot(SP[i][0]-SP[j][0],SP[i][1]-SP[j][1],SP[i][2]-SP[j][2]);if(d<.55){bx.strokeStyle='rgba('+col+','+(.22*(pr[i][2]+1.3)/2.3).toFixed(3)+')';bx.beginPath();bx.moveTo(pr[i][0],pr[i][1]);bx.lineTo(pr[j][0],pr[j][1]);bx.stroke()}}
+ pr.forEach(p=>{bx.fillStyle='rgba('+col+','+(.35+.4*(p[2]+1)/2)+')';bx.beginPath();bx.arc(p[0],p[1],2.5+p[2],0,7);bx.fill()});
+ const g=bx.createRadialGradient(cx,cy,0,cx,cy,R0);g.addColorStop(0,'rgba('+col+',.12)');g.addColorStop(1,'rgba('+col+',0)');bx.fillStyle=g;bx.fillRect(0,0,bg.width,bg.height)}
+addEventListener('resize',bgInit);bgInit();tick();route();
+</script></body></html>
